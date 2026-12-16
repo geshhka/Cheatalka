@@ -39,6 +39,11 @@
 #include <esp_sleep.h>
 #include <esp_system.h>
 #include "CH9329_Keyboard.h"
+#if defined(TON_WALLET_ENABLE) && TON_WALLET_ENABLE
+#include "wallet/ton_device.h"
+#include "wallet/ton_selftest.h"
+#include "wallet/ton_wallet.h"
+#endif
 
 U8G2_SSD1306_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, U8X8_PIN_NONE);
 #include "nrf24.h"
@@ -96,7 +101,8 @@ enum AppState {
     ST_CC1101_SPEC,
     ST_CC1101_CAP,
     ST_CC1101_ANALYZER,
-    ST_SETTINGS
+    ST_SETTINGS,
+    ST_WALLET
 };
 AppState state = ST_MENU;
 
@@ -422,6 +428,31 @@ public:
     }
 };
 
+class TonMenuItem : public MenuItemInterface {
+public:
+    TonMenuItem() : MenuItemInterface("TON") {}
+
+    void optionsMenu() override {
+        wifiDown();  // wallet entropy window requires RF off
+#if defined(TON_WALLET_ENABLE) && TON_WALLET_ENABLE
+        ton_wallet_ui_enter();
+#endif
+        state = ST_WALLET;
+        needsRedraw = true;
+    }
+
+    void drawIcon(int cx, int cy, int size, uint16_t color, uint16_t bg) override {
+        int r = size / 2;
+        u8g2.setDrawColor(color);
+        u8g2.drawDisc(cx, cy, r);
+        u8g2.setDrawColor(bg);
+        u8g2.setFont(u8g2_font_10x20_t_cyrillic);
+        u8g2.setCursor(cx - 6, cy + 7);
+        u8g2.print("T");
+        u8g2.setDrawColor(color);
+    }
+};
+
 class MacrosMenuItem : public MenuItemInterface {
 public:
     MacrosMenuItem() : MenuItemInterface("Макросы") {}
@@ -539,9 +570,10 @@ MenuItemInterface* menuItems[] = {
     new WolMenuItem(),
     new CopilotMenuItem(),
     new WebMenuItem(),
+    new TonMenuItem(),
     new SettingsMenuItem()
 };
-const int totalMenuItems = 14;
+const int totalMenuItems = sizeof(menuItems) / sizeof(menuItems[0]);
 
 // ==================== GRID LAYOUT (Bruce style) ====================
 struct GridLayout {
@@ -751,7 +783,7 @@ void updateAnalogButtons(unsigned long now) {
     bool allowRepeat = (!wheelMenu &&
                         state != ST_GAME_SNAKE && state != ST_GAME_REACTION &&
                         state != ST_GAME_FLAPPY && state != ST_WOL_SAVED &&
-                        state != ST_COPROC_MENU);
+                        state != ST_COPROC_MENU && state != ST_WALLET);
 
     if (!btnUp.pressed) {
         if (upDidRep) { btnUp.shortPressFlag = false; upDidRep = false; }
@@ -3495,6 +3527,11 @@ void drawCurrentScreen() {
         case ST_VISUAL_MENU:     drawVisualMenu();        break;
         case ST_VISUAL_RUN:      break;
         case ST_WEB:             drawWeb();               break;
+        case ST_WALLET:
+#if defined(TON_WALLET_ENABLE) && TON_WALLET_ENABLE
+            ton_wallet_ui_draw();
+#endif
+            break;
         case ST_SETTINGS:        drawSettings();          break;
         case ST_NRF_MENU:                                  break;
         case ST_NRF_SPECTRUM:                             break;
@@ -3547,10 +3584,43 @@ void loadBookContent(const String& filename) {
     f.close();
 }
 
+#if defined(TON_WALLET_ENABLE) && TON_WALLET_ENABLE && defined(TON_WALLET_SELFTEST_RUN) && TON_WALLET_SELFTEST_RUN
+static void walletSelftestReport(const char *name, bool pass) {
+    Serial.printf("[wallet-selftest] %s %s\n", name, pass ? "PASS" : "FAIL");
+}
+#endif
+
 // ==================== SETUP ====================
 void setup() {
     Serial.begin(115200);
     delay(300);
+
+    // Early OLED init: the display must come up immediately. The wallet
+    // self-test is on-demand only (CLI 'h'), never on the boot path, so
+    // boot stays fast in every build. Splash = boot in progress.
+    Wire.begin(OLED_SDA, OLED_SCL, 800000);
+    u8g2.setBusClock(800000);
+    u8g2.begin();
+    Wire.setClock(800000);
+    u8g2.enableUTF8Print();
+    u8g2.setContrast(brightness);  // default 100 until loadSettings()
+    u8g2.setPowerSave(0);
+    u8g2.firstPage();
+    do {
+        u8g2.setFont(u8g2_font_6x12_t_cyrillic);
+        u8g2.setCursor(2, 16);
+        u8g2.print("Загрузка...");
+        u8g2.setCursor(2, 32);
+        u8g2.print("init");
+    } while (u8g2.nextPage());
+
+// NOTE: the wallet self-test intentionally does NOT run here. It blocks
+// for minutes (PBKDF2 100k x2 + RNG properties) and kept USB/CLI/buttons
+// dead after every reconnect. Run it on demand via serial CLI 'h'.
+#if defined(TON_WALLET_ENABLE) && TON_WALLET_ENABLE
+    // Read-only presence check (no NVS writes) for boot diagnostics.
+    Serial.printf("[wallet] exists=%d\n", ton_wallet_exists() ? 1 : 0);
+#endif
 
     esp_reset_reason_t rreason = esp_reset_reason();
     if (rreason == ESP_RST_DEEPSLEEP)
@@ -3575,11 +3645,8 @@ void setup() {
     petInit();
     currentContrast = brightness;
 
-    Wire.begin(OLED_SDA, OLED_SCL, 800000);
-    u8g2.setBusClock(800000);
-    u8g2.begin();
-    Wire.setClock(800000);
-    u8g2.enableUTF8Print();
+    // OLED is already initialized at the top of setup(); re-apply the
+    // brightness loaded from settings.
     u8g2.setContrast(brightness);
     u8g2.setPowerSave(0);
 
@@ -3617,28 +3684,291 @@ void setup() {
     Serial.println(F("Ready"));
 }
 
+#if defined(TON_WALLET_SELFTEST_RUN) && TON_WALLET_SELFTEST_RUN
+static const char *cliStateName(AppState s) {
+    switch (s) {
+        case ST_MENU:     return "MENU";
+        case ST_WALLET:   return "WALLET";
+        case ST_SETTINGS: return "SETTINGS";
+        default:          return "OTHER";
+    }
+}
+#endif
+
+#include "wallet/ton_address.h"
+#include "wallet/ton_boc.h"
+#include "wallet/ton_keys.h"
+#include "wallet/ton_message.h"
+
+// --- Offline signing transport (Etapa B): CRC16-framed protocol over
+// USB CDC serial. Frame: 'T','N', ver=1, cmd, id, len(u16 LE), payload,
+// crc16-CCITT-FALSE (init 0xFFFF) over ver..payload, LE. Commands:
+// 0x01 PING -> 0x81, 0x02 GET_ADDRESS -> 0x82 [ver,wc,hash32],
+// 0x03 SIGN_TX (BoC) -> 0x83 SIGN_RESULT [sig64|bodyhash32] after the
+// on-device review, 0x84 REJECTED, 0x85 TIMEOUT, 0x86 ERR_PARSE [code].
+static uint16_t fr_crc16_update(uint16_t crc, const uint8_t *data, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        crc ^= (uint16_t)((uint16_t)data[i] << 8);
+        for (int b = 0; b < 8; b++)
+            crc = (crc & 0x8000u) ? (uint16_t)((crc << 1) ^ 0x1021u)
+                                  : (uint16_t)(crc << 1);
+    }
+    return crc;
+}
+
+static uint16_t fr_crc16(const uint8_t *data, size_t len) {
+    return fr_crc16_update(0xFFFFu, data, len);
+}
+
+static void fr_send(uint8_t cmd, uint8_t id, const uint8_t *payload, uint16_t len) {
+    uint8_t hdr[7] = {(uint8_t)'T', (uint8_t)'N', 1, cmd, id,
+                      (uint8_t)(len & 0xFF), (uint8_t)(len >> 8)};
+    uint16_t crc = fr_crc16(hdr + 2, 5);
+    if (payload && len) crc = fr_crc16_update(crc, payload, len);
+    Serial.write(hdr, 7);
+    if (payload && len) Serial.write(payload, len);
+    uint8_t cb[2] = {(uint8_t)(crc & 0xFF), (uint8_t)(crc >> 8)};
+    Serial.write(cb, 2);
+}
+
+static void fr_send_err(uint8_t id, uint8_t code) {
+    uint8_t pl[1] = {code};
+    fr_send(0x86, id, pl, 1);
+}
+
+static uint8_t fr_state = 0;  // 0 idle, 1 magic2, 2 header, 3 payload, 4 crc
+static uint8_t fr_hdr[5];
+static uint16_t fr_pos = 0;
+static uint16_t fr_len = 0;
+static uint8_t fr_payload[TON_BOC_MAX_LEN];
+static uint16_t fr_crc_recv = 0;
+static uint8_t fr_crc_pos = 0;
+static unsigned long fr_last_ms = 0;
+static bool fr_resp_pending = false;
+static uint8_t fr_resp_id = 0;
+
+static void fr_handle(uint8_t cmd, uint8_t id, uint8_t *pl, uint16_t len) {
+    if (cmd == 0x01) {  // PING
+        fr_send(0x81, id, (const uint8_t *)"PONG", 4);
+        return;
+    }
+    if (cmd == 0x02) {  // GET_ADDRESS
+        TonWalletPublic pub;
+        bool ok = false;
+#if defined(TON_WALLET_SELFTEST_RUN) && TON_WALLET_SELFTEST_RUN
+        if (ton_wallet_load_public_ns("wtest", &pub)) {
+            ok = true;
+        } else
+#endif
+        if (ton_wallet_exists() && ton_wallet_load_public(&pub)) {
+            ok = true;
+        }
+        if (!ok) {
+            fr_send_err(id, 250);
+            return;
+        }
+        uint8_t resp[70];
+        resp[0] = 5;
+        resp[1] = (uint8_t)(int8_t)pub.workchain;
+        memcpy(resp + 2, pub.addr_hash, 32);
+        memcpy(resp + 34, pub.pubkey, 32);  // public key for state-init wrapping
+        {
+            int32_t net = TON_NETWORK_GLOBAL_ID;  // -239 mainnet, -3 testnet
+            memcpy(resp + 66, &net, 4);
+        }
+        fr_send(0x82, id, resp, 70);
+        ton_secure_wipe(&pub, sizeof(pub));
+        return;
+    }
+    if (cmd == 0x03) {  // SIGN_TX
+        if (fr_resp_pending) {
+            fr_send_err(id, 5);
+            return;
+        }
+        // Wake the display so the review/timeout logic (which runs in
+        // the wallet tick) is not frozen behind screenOn=false.
+        screenOn = true;
+        u8g2.setPowerSave(0);
+        u8g2.setContrast(brightness);
+        lastActivityMs = millis();
+        if (state != ST_WALLET) {
+            ton_wallet_ui_enter();
+            state = ST_WALLET;
+            needsRedraw = true;
+        }
+        // Payload: [recipient_uninit byte][unsigned BoC]
+        bool recip_uninit = false;
+        const uint8_t *boc_pl = pl;
+        uint16_t boc_len = len;
+        if (len >= 2) {
+            recip_uninit = pl[0] != 0;
+            boc_pl = pl + 1;
+            boc_len = (uint16_t)(len - 1);
+        }
+        if (!ton_wallet_sign_begin(boc_pl, boc_len, recip_uninit)) {
+            fr_send_err(id, 2);
+            ton_wallet_ui_notice("Не распознано");
+            needsRedraw = true;
+            return;
+        }
+        fr_resp_pending = true;
+        fr_resp_id = id;
+        return;
+    }
+    fr_send_err(id, 3);
+}
+
+static void fr_poll(unsigned long now) {
+    TonSignState ss = ton_wallet_sign_state();
+    if (fr_resp_pending && ss == TON_SIGN_DONE) {
+        uint8_t sig[64], bh[32];
+        if (ton_wallet_sign_take_result(sig, bh)) {
+            uint8_t pl[96];
+            memcpy(pl, sig, 64);
+            memcpy(pl + 64, bh, 32);
+            fr_send(0x83, fr_resp_id, pl, 96);
+        }
+        fr_resp_pending = false;
+    } else if (fr_resp_pending && ss == TON_SIGN_REJECTED) {
+        fr_send(0x84, fr_resp_id, nullptr, 0);
+        ton_wallet_sign_ack();
+        fr_resp_pending = false;
+    } else if (fr_resp_pending && ss == TON_SIGN_TIMEOUT) {
+        fr_send(0x85, fr_resp_id, nullptr, 0);
+        ton_wallet_sign_ack();
+        fr_resp_pending = false;
+    }
+    if (fr_state != 0 && (now - fr_last_ms) > 2000) fr_state = 0;
+}
+
+static bool fr_feed(uint8_t b, unsigned long now) {
+    if (fr_state == 0) {
+        if (b == (uint8_t)'T') {
+            fr_state = 1;
+            fr_last_ms = now;
+            return true;
+        }
+        return false;
+    }
+    fr_last_ms = now;
+    switch (fr_state) {
+        case 1:
+            fr_state = (b == (uint8_t)'N') ? 2 : 0;
+            fr_pos = 0;
+            return true;
+        case 2:
+            fr_hdr[fr_pos++] = b;
+            if (fr_pos >= 5) {
+                fr_len = (uint16_t)fr_hdr[3] | ((uint16_t)fr_hdr[4] << 8);
+                if (fr_len > TON_BOC_MAX_LEN) {
+                    fr_send_err(fr_hdr[2], 4);
+                    fr_state = 0;
+                } else {
+                    fr_pos = 0;
+                    fr_crc_pos = 0;
+                    fr_state = fr_len ? 3 : 4;
+                }
+            }
+            return true;
+        case 3:
+            fr_payload[fr_pos++] = b;
+            if (fr_pos >= fr_len) {
+                fr_state = 4;
+                fr_crc_pos = 0;
+            }
+            return true;
+        case 4:
+            if (fr_crc_pos == 0) {
+                fr_crc_recv = b;
+                fr_crc_pos = 1;
+                return true;
+            }
+            fr_crc_recv |= (uint16_t)b << 8;
+            fr_state = 0;
+            {
+                uint16_t crc = fr_crc16(fr_hdr, 5);
+                crc = fr_crc16_update(crc, fr_payload, fr_len);
+                if (crc != fr_crc_recv) {
+                    fr_send_err(fr_hdr[2], 1);
+                    return true;
+                }
+                if (fr_hdr[0] != 1) {
+                    fr_send_err(fr_hdr[2], 6);
+                    return true;
+                }
+                fr_handle(fr_hdr[1], fr_hdr[2], fr_payload, fr_len);
+            }
+            return true;
+        default:
+            fr_state = 0;
+            return true;
+    }
+}
+
 void handleSerialTestCli(unsigned long now) {
+fr_poll(now);
     if (Serial.available() > 0) {
         char c = (char)Serial.read();
+        if (fr_feed((uint8_t)c, now)) return;
         if (c == '\r' || c == '\n' || c == ' ') return;
         bool btnCmd = true;
         switch (c) {
+#if defined(TON_WALLET_SELFTEST_RUN) && TON_WALLET_SELFTEST_RUN
             case 'u': btnUp.shortPressFlag = true; break;
             case 'd': btnDown.shortPressFlag = true; break;
             case 'e': btnEnter.shortPressFlag = true; break;
             case 'E': btnEnter.longPressFlag = true; break;
             case 'b': btnBack.shortPressFlag = true; break;
             case 'B': btnBack.longPressFlag = true; break;
+#else
+            // Prod: button emulation over USB is disabled (physical
+            // buttons only); framed signing protocol still works.
+            case 'u':
+            case 'd':
+            case 'e':
+            case 'E':
+            case 'b':
+            case 'B':
+                btnCmd = false;
+                break;
+#endif
             default:  btnCmd = false; break;
         }
         if (btnCmd) {
             lastActivityMs = now;
             if (!screenOn) { screenOn = true; u8g2.setPowerSave(0); u8g2.setContrast(brightness); }
             needsRedraw = true;
+#if defined(TON_WALLET_SELFTEST_RUN) && TON_WALLET_SELFTEST_RUN
+            Serial.printf("[CLI] key=%c state=%d(%s) menu=%d item=%s\n", c, (int)state,
+                          cliStateName(state), menuIndex,
+                          (state == ST_MENU && menuIndex >= 0 && menuIndex < totalMenuItems && menuItems[menuIndex])
+                              ? menuItems[menuIndex]->getName().c_str() : "-");
+#else
             Serial.printf("[CLI] key=%c state=%d menu=%d\n", c, (int)state, menuIndex);
+#endif
+#if defined(TON_WALLET_SELFTEST_RUN) && TON_WALLET_SELFTEST_RUN
+        } else if (c == 'w') {
+            // Test builds only: full wallet create path vs "wtest" namespace.
+            ton_wallet_test_create_path();
+        } else if (c == 'W') {
+            // Test builds only: create wtest wallet and KEEP it for signing.
+            ton_wallet_test_keep_path();
+        } else if (c == 'h') {
+            // Test builds only: run the full wallet self-test on demand
+            // (never at boot -- it blocks for minutes by design).
+            TonSelftestResult walletSelftest =
+                ton_wallet_selftest_run(walletSelftestReport);
+            Serial.printf("[wallet-selftest] done passed=%d failed=%d\n",
+                          walletSelftest.passed, walletSelftest.failed);
         } else if (c == '?') {
             Serial.printf("[CLI] state=%d menu=%d ccMode=%d nrfReady=%d heap=%u\n",
                           (int)state, menuIndex, (int)ccMode, (int)nrfReady, ESP.getFreeHeap());
+#if defined(TON_WALLET_SELFTEST_RUN) && TON_WALLET_SELFTEST_RUN
+            Serial.printf("[CLI] loc state=%d(%s) menu=%d item=%s\n", (int)state,
+                          cliStateName(state), menuIndex,
+                          (state == ST_MENU && menuIndex >= 0 && menuIndex < totalMenuItems && menuItems[menuIndex])
+                              ? menuItems[menuIndex]->getName().c_str() : "-");
+#endif
         } else if (c == 't') {
             Wire.beginTransmission(0x3C);
             bool oledOk = (Wire.endTransmission() == 0);
@@ -3674,7 +4004,10 @@ void handleSerialTestCli(unsigned long now) {
             };
             testGdoReg(0x02, "GDO0");
             testGdoReg(0x00, "GDO2");
-        }
+        }  // close 'g' branch (selftest only)
+#else
+        }  // close btnCmd block (prod: no ?/t/g diagnostics)
+#endif
     }
 }
 
@@ -3703,7 +4036,7 @@ void loop() {
     if (webActive) { server.handleClient(); webStreamTick(); webTick(); }
     if (ccMode == CC_RX && state != ST_CC1101_RX) ccTickRX();
     if (ccMode == CC_JAMMER && state != ST_CC1101_JAM) ccJammerHop();
-    checkScreenTimeout();
+    if (state != ST_WALLET) checkScreenTimeout();  // wallet screens must not blank mid-entry
     if (!screenOn) { delay(5); return; }
 
     if (btnBack.longPressFlag && state == ST_MENU) {
@@ -3733,7 +4066,8 @@ void loop() {
         state != ST_CC1101_JAM &&
         state != ST_CC1101_SPEC &&
         state != ST_CC1101_CAP &&
-        state != ST_CC1101_ANALYZER)  {
+        state != ST_CC1101_ANALYZER &&
+        state != ST_WALLET)  {
         if (state == ST_WEB) stopWebAP();
         if (state == ST_WIFI_MENU || state == ST_WIFI_SCANNING || state == ST_WIFI_LIST ||
             state == ST_WIFI_ACTION || state == ST_WIFI_GRAPH_CH ||
@@ -3832,6 +4166,11 @@ if (btnDown.shortPressFlag) {
                 if (menuIndex != oldMenuIndex) {
                     needsRedraw = true;
                 }
+#if defined(TON_WALLET_SELFTEST_RUN) && TON_WALLET_SELFTEST_RUN
+                if (menuIndex != oldMenuIndex && menuIndex >= 0 && menuIndex < totalMenuItems) {
+                    Serial.printf("[NAV] menu=%d item=%s\n", menuIndex, menuItems[menuIndex]->getName().c_str());
+                }
+#endif
             } else {
                 static unsigned long lastWheelUs = 0;
                 bool wheelUp   = (btnUp.pressed   && (now - btnUp.pressStart)   >= 350);
@@ -3866,6 +4205,11 @@ if (btnDown.shortPressFlag) {
                     if (menuIndex != oldMenuIndex) {
                         needsRedraw = true;
                     }
+#if defined(TON_WALLET_SELFTEST_RUN) && TON_WALLET_SELFTEST_RUN
+                    if (menuIndex != oldMenuIndex && menuIndex >= 0 && menuIndex < totalMenuItems) {
+                        Serial.printf("[NAV] menu=%d item=%s\n", menuIndex, menuItems[menuIndex]->getName().c_str());
+                    }
+#endif
                     if (menuAnimStep()) needsRedraw = true;
                 }
                 if (btnEnter.shortPressFlag) {
@@ -4762,6 +5106,22 @@ case ST_IR_CODE: {
             break;
         }
 
+        case ST_WALLET: {
+#if defined(TON_WALLET_ENABLE) && TON_WALLET_ENABLE
+            TonUiInput walletInput = {
+                btnUp.shortPressFlag, btnDown.shortPressFlag,
+                btnEnter.shortPressFlag, btnEnter.longPressFlag,
+                btnEnter.pressed, btnEnter.pressStart,
+                btnBack.shortPressFlag, btnBack.longPressFlag,
+                now, &needsRedraw};
+            if (ton_wallet_ui_tick(walletInput)) {
+                state = ST_MENU;
+                needsRedraw = true;
+            }
+#endif
+            break;
+        }
+
 case ST_SETTINGS:
     if (btnUp.shortPressFlag) {
         if (settingsParam == 0) {
@@ -4828,7 +5188,8 @@ case ST_SETTINGS:
                         state == ST_CC1101_JAM ||
                         state == ST_CC1101_SPEC ||
                         state == ST_CC1101_CAP ||
-                        state == ST_CC1101_ANALYZER);
+                        state == ST_CC1101_ANALYZER ||
+                        state == ST_WALLET);
         if (!noFade && state != prevDrawState) {
             fadeTo(0, 60);
             drawCurrentScreen();

@@ -32,6 +32,50 @@ Change `WEB_AP_PASSWORD` before flashing, or override these macros at build time
 
 Check the actual wiring and local radio regulations before use.
 
+## TON wallet
+
+Optional cold-wallet module (Wallet V5 R1 by default; V4 R2 only via
+`TON_WALLET_VERSION=4`) under `src/wallet/`. Offline signing by the
+device is implemented and testnet-verified (Etapa 5); mainnet broadcast
+is refused by the host client by default (testnet only).
+**The device does not send funds to mainnet yet** - device signing has
+been tested only on testnet ("подпись на устройстве, testnet-проверено").
+The default prod build uses `network_id=-239` (mainnet), so testnet
+transfers run only on a debug+testnet build (`TON_WALLET_TESTNET=1`).
+**Warning:** the throwaway `wtest` test wallet and the Etapa D wallet
+were created on debug builds that print the seed to serial once - treat
+their mnemonics as compromised and never use them for real funds.
+The mnemonic
+scheme is TON-native (ton-crypto), so a paper backup of the 24 words imports
+in Tonkeeper/MyTonWallet with the same address. The private key exists in NVS
+only as an AEAD (XChaCha20-Poly1305, Monocypher) blob encrypted with a key
+derived from the user PIN via PBKDF2-HMAC-SHA256 (16-byte salt; iteration
+count is `TON_PIN_PBKDF2_ITERATIONS` in `src/wallet/ton_wallet.h`).
+
+PIN: exactly 6 characters from the fixed set `0-9a-z` (36 values per
+position). Note the limits: 36^6 ≈ 2.2e9 possibilities is a usability
+compromise, not secure-element protection - an attacker with a flash dump
+can brute-force the PIN offline at KDF speed, and neither the failure
+counter nor its increasing delays (which also live in flash) stop that;
+they only slow online guessing on the device. Wipe-after-N-failures is
+disabled by default (`TON_WALLET_PIN_WIPE_AFTER=0`). Wallet wipe is logical
+(NVS entry deletion): records may remain recoverable from a raw flash dump
+until their pages are erased and reused.
+
+Build with `-DTON_WALLET_SELFTEST_RUN=1` (via `PLATFORMIO_BUILD_FLAGS`) to
+enable the on-device vector self-test on demand (serial CLI `h`; it never
+runs at boot). Flash encryption and secure boot
+are not enabled by this firmware; do not run `erase_flash` - a normal
+`pio run -t upload` rewrites only the application and preserves NVS/LittleFS.
+Note: device settings on LittleFS were reset once by a full flash erase
+during Etapa 4/5 bring-up; after `pio run -t erase` a normal upload is
+required before first use.
+
+User guide: [docs/USER_GUIDE.md](docs/USER_GUIDE.md). The device does **not** send funds to
+mainnet (signing is testnet-verified only); mainnet requires a separate explicit decision.
+Test wallets created on debug builds that print the seed are compromised - do not use them for
+funds.
+
 ## Privacy
 
 This repository does not include personal Wi-Fi credentials, passwords, tokens, private keys, runtime captures, saved macros, vault contents, local machine paths, or user-specific configuration. Runtime data is stored on device LittleFS or in RAM and is not required to build the firmware.

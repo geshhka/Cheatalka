@@ -11,3 +11,6 @@ data/inventory.yaml
 /config/
 /vault/
 /macro/
+.work/
+ton-check/node_modules/
+__pycache__/
