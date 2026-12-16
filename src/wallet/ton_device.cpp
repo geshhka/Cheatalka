@@ -1071,17 +1071,43 @@ void ton_wallet_ui_draw(void) {
 
 // --- Offline signing API (Etapa B) ---
 
+// Diagnostic names for TonParseError (serial log only, no secrets).
+static const char *ton_parse_err_name(TonParseError e) {
+    switch (e) {
+        case TON_PARSE_OK: return "OK";
+        case TON_PARSE_ERR_BOC: return "BOC";
+        case TON_PARSE_ERR_LIMIT: return "LIMIT";
+        case TON_PARSE_ERR_TRUNCATED: return "TRUNCATED";
+        case TON_PARSE_ERR_UNSUPPORTED: return "UNSUPPORTED";
+        case TON_PARSE_ERR_WALLET_ID: return "WALLET_ID";
+        case TON_PARSE_ERR_TRAILING: return "TRAILING";
+        case TON_PARSE_ERR_COMMENT: return "COMMENT";
+        case TON_PARSE_ERR_EXT_ACTION: return "EXT_ACTION";
+    }
+    return "?";
+}
+
 bool ton_wallet_sign_begin(const uint8_t *boc, size_t len,
                            bool recipient_uninitialized) {
-    if (!boc || len == 0 || len > TON_BOC_MAX_LEN) return false;
-    if (g_sign_state == TON_SIGN_PENDING) return false;
+    if (!boc || len == 0 || len > TON_BOC_MAX_LEN) {
+        Serial.println("[sign] fail reason=len");
+        return false;
+    }
+    if (g_sign_state == TON_SIGN_PENDING) {
+        Serial.println("[sign] fail reason=pending");
+        return false;
+    }
 
     TonWalletPublic pub;
     bool is_wtest = false;
-    if (!sign_load_pub(&is_wtest, &pub)) return false;
+    if (!sign_load_pub(&is_wtest, &pub)) {
+        Serial.println("[sign] fail reason=no_wallet");
+        return false;
+    }
     uint32_t wid = 0;
     if (!sign_expected_wid(pub, &wid)) {
         ton_secure_wipe(&pub, sizeof(pub));
+        Serial.println("[sign] fail reason=wid");
         return false;
     }
     ton_secure_wipe(&pub, sizeof(pub));
@@ -1095,6 +1121,8 @@ bool ton_wallet_sign_begin(const uint8_t *boc, size_t len,
     memset(&g_sign_req, 0, sizeof(g_sign_req));
     if (!ton_parse_sign_request(boc, len, wid, ver, &g_sign_req, &err)) {
         ton_secure_wipe(&g_sign_req, sizeof(g_sign_req));
+        Serial.printf("[sign] fail reason=parse err=%u(%s)\n",
+                      (unsigned)err, ton_parse_err_name(err));
         return false;
     }
     g_sign_ns_wtest = is_wtest;
@@ -1103,6 +1131,7 @@ bool ton_wallet_sign_begin(const uint8_t *boc, size_t len,
     if (!sign_build_pages()) {
         g_sign_state = TON_SIGN_IDLE;  // defence-in-depth: never leave PENDING
         wipe_sign_material(false);
+        Serial.println("[sign] fail reason=pages");
         return false;
     }
     g_sign_state = TON_SIGN_PENDING;

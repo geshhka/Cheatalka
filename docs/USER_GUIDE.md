@@ -1,7 +1,7 @@
 # User Guide — TON-кошелёк на ESP32-C3 (Cheatalka)
 
-Актуально для prod-сборки SHA-256 `396F70A75EEF41578B3549AB0DB90AF092350913AD40C47A408EFA2730EB87B3`
-(1 433 168 байт) и для тестовых debug-сборок. Версия кошелька: **Wallet V5 R1** (wallet_id = networkGlobalId XOR context,
+Актуально для prod-сборки SHA-256 `31F72FDAF40619EBD0E7F60336D4B26087398075098B5A817DF918246E71073C`
+(1 433 680 байт) и для тестовых debug-сборок. Версия кошелька: **Wallet V5 R1** (wallet_id = networkGlobalId XOR context,
 subwallet 0). **Устройство пока НЕ отправляет средства в mainnet**: подпись и переводы
 протестированы только в testnet; mainnet — отдельное решение пользователя.
 

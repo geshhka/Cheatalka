@@ -178,8 +178,10 @@ OVERSIZED -> ('0x86', 99, '04')
 
 ### 3.3 Prod-сборка (после фикса)
 
-- SHA-256 `396F70A75EEF41578B3549AB0DB90AF092350913AD40C47A408EFA2730EB87B3`
-- Размер **1 433 168 байт**; RAM **118916** / Flash **1364580** (pio run, build_prod8.log)
+- SHA-256 `31F72FDAF40619EBD0E7F60336D4B26087398075098B5A817DF918246E71073C`
+  (build_prod9b, с serial-логом причин отказа; предыдущая `396F70A7…87B3`
+  заменена сборкой с логом)
+- Размер **1 433 680 байт**; RAM **118916** / Flash **1365082** (pio run, build_prod9b.log)
 - Байт-аудит (6 маркеров: wallet-test, wallet-selftest, TEMP-DIAG, тестовый PIN,
   TON_WALLET_DEBUG_PRINT_SEED, wallet-debug-seed): все NOT FOUND
 - Boot ~1 с, selftest-строк 0; mainnet-guard цел
@@ -217,6 +219,71 @@ OVERSIZED -> ('0x86', 99, '04')
 3. Бэкап и восстановление из 24 слов (процедура + тест на testnet).
 4. Лимиты сумм и контроль seqno/двойных трат.
 5. Отдельное явное решение пользователя на снятие host-guard.
+
+## 6. Диагностика ERR_PARSE (code 2) при обычном переводе (testnet)
+
+Воспроизведение: `python tools/ton_host_client.py --no-create --dest 0:cdac97c9…e88a6
+--amount 100000000 --comment "etap8 neg"`; наблюдение: `cmd=0x86 payload=02`,
+signing cell hash `1593f109…`.
+
+### 6.1 Место в прошивке (файл, строка, условие)
+
+- `src/main.cpp:3808-3809`: `if (!ton_wallet_sign_begin(boc_pl, boc_len, recip_uninit))
+  fr_send_err(id, 2);` — кадровый код 2 = ЛЮБОЙ отказ sign_begin; внутренний
+  `TonParseError` по проводу не передаётся (поэтому jetton и этот случай оба «code 2»).
+- `src/wallet/ton_device.cpp:1122` (`ton_wallet_sign_begin`):
+  `if (!ton_parse_sign_request(boc, len, wid, ver, &g_sign_req, &err)) return false;`
+- `src/wallet/ton_message.cpp:439-440`: `if (out->wallet_id != expected_wallet_id)
+  return fail_with(out_err, TON_PARSE_ERR_WALLET_ID);` — сработавшая проверка (код 5).
+- Причина добавлена в serial-лог (код + имя проверки, без секретов):
+  `[sign] fail reason=parse err=5(WALLET_ID)` (тон_device.cpp, все точки отказа
+  sign_begin теперь логируют `reason=`).
+
+### 6.2 Разбор того же BoC на хосте (@ton/core 0.63.1, `ton-check/analyze_boc.mjs`)
+
+Вывод: `.work/analyze_out.txt`. TL-B валиден полностью: opcode `0x7369676e`,
+wallet_id word `0x7ffffffd`, valid_until `0xffffffff`, seqno 0, sendMsg tag
+`0x0ec3c86d` mode 3, bounce=false, src addr_none, dest `EQDNrJfJF…`,
+value 100000000, comment `"etap8 neg"`, без хвоста. Не проходит проверку против
+mainnet-устройства поле **wallet_id**: слово `0x7ffffffd` кодирует
+networkGlobalId=-3 (testnet); mainnet-устройство ожидает `0x7fffff11`
+(-239 ^ 0x80000000). На testnet-устройстве то же слово совпадает — поэтому на
+debug+testnet сборках перевод проходил.
+
+### 6.3 Сравнение с фикстурами Этапа B/7
+
+Фикстуры (`kV5FixtureSigningBoc`, wallet_id word `0x7ffffffd`) парсились на
+debug+testnet сборках — сеть в BoC и в прошивке совпадала. Не изменилось: парсер,
+логика BoC на хосте, версия кошелька (v5r1 wc0 sub0). Изменилось только окружение
+прогона: команда выполнялась против **prod (mainnet -239)** сборки, тогда как
+`gen_sign_boc.mjs` с Этапа B жёстко кодировал `networkGlobalId: -3`.
+
+### 6.4 Минимальный фикс + фикстура в selftest
+
+- `tools/ton_host_client.py`: network id берётся из ответа GET_ADDRESS (байты 66..70,
+  уже парсились) и передаётся в `gen_sign_boc.mjs`; флаг `--net-id` для диагностики.
+- `ton-check/gen_sign_boc.mjs`: 7-й аргумент networkGlobalId (по умолчанию -3).
+- `src/wallet/ton_fixtures.h`: `kV5FixtureMainnetNetBoC` (то же сообщение,
+  wallet_id word для -239) + `kV5FixtureMainnetWalletId`.
+- `src/wallet/ton_selftest.cpp`: проверка `v5r1_wallet_id_network_mismatch`
+  (testnet-парсер отклоняет mainnet-net BoC с `TON_PARSE_ERR_WALLET_ID`; принимает
+  при совпадении ожидаемого слова). Selftest: **36/36 PASS**
+  (лог `.work/etap8_selftest_fixed.log`).
+- Повтор перевода с `--no-create` (debug+testnet): SIG
+  `510b123a…06047d06`, BODYHASH `9c605fd2…1c13e2` == assembled hash,
+  `match: True` (`.work/repro_nocreate.log`, `.work/repro_create.log`).
+
+### 6.5 Проверка на fixed-сборках
+
+- debug+testnet: ERR_PARSE исчез; подпись совпала с хостом (SIG/bodyhash match: True).
+- prod: с `--net-id -3` старое падение воспроизводится **с причиной**:
+  `[sign] fail reason=parse err=5(WALLET_ID)` + `0x86/02`
+  (`.work/repro_prod_netm3.log`); с исправленным хостом (сеть с устройства = -239)
+  `0x86/02` нет — устройство доходит до ввода PIN (parse пройден;
+  `.work/repro_prod_fixed.log`). Подпись на prod через хост невозможна by design:
+  serial-CLI и обход PIN загейчены selftest-сборкой.
+- На плате сейчас debug+testnet сборка SHA `C15D79B624F30E5A8A222662505C5E1BCA32C718A05B10E77FDFDF77ECAC761E`
+  (для фото по п. 4).
 
 ## Статус
 

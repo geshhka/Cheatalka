@@ -283,6 +283,8 @@ def main():
                     help='allow bounceable send to uninitialized recipient (device shows warning)')
     ap.add_argument('--tamper', action='store_true',
                     help='negative test: rebuild BoC with doubled amount after display; must refuse to broadcast')
+    ap.add_argument('--net-id', type=int, default=None,
+                    help='override the device network id used for the BoC wallet_id (diagnostics)')
     args = ap.parse_args()
 
     dev = Dev()
@@ -315,10 +317,13 @@ def main():
         use_bounce = (not recip_uninit) or args.allow_bounce_uninit
         print(f'recipient state={recip_state} bounce={use_bounce} '
               f'allow_bounce_uninit={args.allow_bounce_uninit}')
+        net_id = args.net_id if args.net_id is not None else (
+            getattr(dev, 'network_id', None) or -3)
+        print('device network id for BoC wallet_id:', net_id)
         built = node_json(ROOT + r'\ton-check\gen_sign_boc.mjs',
                           dest_raw, str(args.amount), args.comment,
                           str(args.seqno), '1' if args.jetton else '0',
-                          '1' if use_bounce else '0')
+                          '1' if use_bounce else '0', str(net_id))
         boc_hex = built['boc_hex']
         print('signing cell hash:', built['hash'])
 

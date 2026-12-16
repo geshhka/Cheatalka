@@ -449,6 +449,36 @@ bool test_sign_fixture_matches_ton_core() {
     return ok;
 }
 
+// The only difference between kV5FixtureSigningBoc (testnet wallet_id word)
+// and kV5FixtureMainnetNetBoC (mainnet wallet_id word) is the network in the
+// wallet_id context: a testnet firmware must reject the mainnet-net message
+// with TON_PARSE_ERR_WALLET_ID, and accept it when the expected word matches.
+bool test_v5r1_wallet_id_network_mismatch() {
+    TonSignRequest req;
+    TonParseError err = TON_PARSE_OK;
+    bool rejected = !ton_parse_sign_request(kV5FixtureMainnetNetBoC,
+                                            sizeof(kV5FixtureMainnetNetBoC),
+                                            kV5FixtureWalletId, TON_WALLET_V5R1,
+                                            &req, &err);
+    if (!rejected || err != TON_PARSE_ERR_WALLET_ID) {
+        Serial.printf("[v5fix] mismatch reject fail ok=%d err=%d\n",
+                      (int)rejected, (int)err);
+        return false;
+    }
+    err = TON_PARSE_OK;
+    bool accepted = ton_parse_sign_request(kV5FixtureMainnetNetBoC,
+                                           sizeof(kV5FixtureMainnetNetBoC),
+                                           kV5FixtureMainnetWalletId,
+                                           TON_WALLET_V5R1, &req, &err);
+    if (!accepted || err != TON_PARSE_OK ||
+        req.wallet_id != kV5FixtureMainnetWalletId) {
+        Serial.printf("[v5fix] mismatch accept fail ok=%d err=%d\n",
+                      (int)accepted, (int)err);
+        return false;
+    }
+    return true;
+}
+
 bool test_v5r1_parse_sign_fixture() {
     TonSignRequest req;
     TonParseError err = TON_PARSE_OK;
@@ -768,6 +798,7 @@ TonSelftestResult ton_wallet_selftest_run(TonSelftestReportFn report) {
     check("parse_fixture_crc_variant", test_parse_fixture_crc_variant());
     check("sign_fixture_matches_ton_core", test_sign_fixture_matches_ton_core());
     check("v5r1_parse_sign_fixture", test_v5r1_parse_sign_fixture());
+    check("v5r1_wallet_id_network_mismatch", test_v5r1_wallet_id_network_mismatch());
     check("jetton_fixture_rejected", test_jetton_fixture_rejected());
     check("parse_rejects_bad_inputs", test_parse_rejects_bad_inputs());
     check("ton_native_vector", test_ton_native_vector());

@@ -2,10 +2,12 @@ import { beginCell, internal, Address } from '@ton/core';
 import { storeOutList } from '@ton/core/dist/types/OutList.js';
 import { storeWalletIdV5R1 } from '@ton/ton/dist/wallets/v5r1/WalletV5R1WalletId.js';
 
-// args: destRaw amountNano comment seqno [jetton] [bounce]
-const [destRaw, amountNano, comment, seqnoS, jettonS, bounceS] = process.argv.slice(2);
+// args: destRaw amountNano comment seqno [jetton] [bounce] [networkGlobalId]
+const [destRaw, amountNano, comment, seqnoS, jettonS, bounceS, netS] = process.argv.slice(2);
 const seqno = Number(seqnoS || '0');
-const wid = { networkGlobalId: -3, context: { workchain: 0, walletVersion: 'v5r1', subwalletNumber: 0 } };
+// networkGlobalId must match the firmware the BoC is signed for (-3 testnet,
+// -239 mainnet); the host client passes the id reported by GET_ADDRESS.
+const wid = { networkGlobalId: netS ? Number(netS) : -3, context: { workchain: 0, walletVersion: 'v5r1', subwalletNumber: 0 } };
 const outMsg = internal({
   to: Address.parse(destRaw),
   value: BigInt(amountNano),
