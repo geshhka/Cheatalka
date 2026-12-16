@@ -83,9 +83,9 @@ Tamper-тест ×3 подряд на финальной debug-сборке (к�
 
 ## Этап E — prod
 
-- `firmware.bin` (1 433 168 байт), **SHA-256 `28D7F15600DEE1A66B10C5BC6E4B3BD22D570990A2DEF7BA7914F7DAD8D84EC0`** (Этап 8, build_prod7)
+- `firmware.bin` (1 433 168 байт), **SHA-256 `396F70A75EEF41578B3549AB0DB90AF092350913AD40C47A408EFA2730EB87B3`** (Этап 8, build_prod8)
 - Байт-аудит: все 6 тест/дебаг строк **NOT FOUND**; selftest/`w`/`W`/`h` и button-CLI в prod недостижимы (ревью суб-агентом PASS; тело `ton_selftest.cpp` линкером отбрасывается).
-- **RAM/Flash (pio run, build_prod7.log)**: 118916 / 1364580 (baseline 99308 / 1305902 — из ТЗ, отдельного лога нет)
+- **RAM/Flash (pio run, build_prod8.log)**: 118916 / 1364580 (baseline 99308 / 1305902 — из ТЗ, отдельного лога нет)
 
 ### Serial после ресета prod-сборки (полный захват)
 
@@ -140,7 +140,7 @@ Selftest-строк: 0. Секретов нет. Ошибки LittleFS — сл�
 - Тесты финальной debug-сборки: selftest 35/35; негативы jetton `ERR_PARSE=2`, bad-crc `0x86/01`,
   oversized `0x86/04`, reject `0x84`, short (без подписи, затем `0x84`), tamper
   `TAMPER_MISMATCH_REFUSED`, timeout `0x85`.
-- Prod: SHA-256 `28D7F15600DEE1A66B10C5BC6E4B3BD22D570990A2DEF7BA7914F7DAD8D84EC0`,
+- Prod: SHA-256 `396F70A75EEF41578B3549AB0DB90AF092350913AD40C47A408EFA2730EB87B3`,
   1 433 168 байт, RAM 118916 / Flash 1364580, boot ~1 с, без selftest.
 
 ### Mainnet-готовность (только документ, без выполнения)
