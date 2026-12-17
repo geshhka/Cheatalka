@@ -1,4 +1,4 @@
-"""USB-serial protocol module for the ESP32-C3 TON wallet testnet desktop app.
+"""USB-serial protocol module for the ESP32-C3 TON wallet mainnet desktop app.
 
 Mirrors the firmware frame protocol (src/main.cpp fr_*): magic 'TN', ver=1,
 cmd, id, len u16 LE, payload, CRC16-CCITT-FALSE (init 0xFFFF) over ver..payload.
@@ -16,7 +16,7 @@ import time
 import serial
 from serial.tools import list_ports
 
-BROADCAST_NETWORK = -3  # testnet only, mirrors REFUSE_BROADCAST_MAINNET_OR_UNKNOWN
+BROADCAST_NETWORK = -239  # mainnet (project decision 2026-12-17)
 TON_COMMENT_MAX = 128   # firmware TON_COMMENT_MAX, bytes
 FRAME_LEN_MAX = 4096
 
@@ -281,8 +281,8 @@ def parse_addr_input(text: str):
     wc = int.from_bytes(raw[1:2], "little", signed=True)
     if wc not in (0, -1):
         raise ValueError("workchain must be 0 or -1")
-    if not (raw[0] & 0x80):
-        raise GuardRefusal("mainnet-friendly recipient form is not allowed (testnet only)")
+    if raw[0] & 0x80:
+        raise GuardRefusal("testnet-friendly recipient form is not allowed (mainnet only)")
     return wc, raw[2:34].hex(), True
 
 

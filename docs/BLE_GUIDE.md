@@ -161,4 +161,9 @@ python tools/ble_test.py --sign-demo
 
 - `tools/ble_test.py` — CLI-клиент (этот тест).
 - `src/main.cpp` — реализация фрейм-протокола (`fr_*`) и BLE-транспорта.
-- `pc_app/` — ПК-приложение (USB-serial), использует тот же протокол.
+- `pc_app/` — ПК-приложение (USB-serial), использует тот же протокол.## Network
+
+Since 2026-12-17 the project is MAINNET (networkGlobalId -239): the board advertises
+the same NUS service, but GET_ADDRESS returns -239 and the app broadcasts to
+toncenter.com mainnet only. Testnet firmware exists only via the
+-DTON_WALLET_TESTNET=1 build flag.

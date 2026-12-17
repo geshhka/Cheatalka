@@ -122,3 +122,11 @@ This repository does not include personal Wi-Fi credentials, passwords, tokens, 
 ## License
 
 Project code is released under the MIT License; see [LICENSE](LICENSE). Third-party libraries and vendored components retain their original copyright notices and licenses. The vendored `ELECHOUSE_CC1101.h` retains its MIT permission notice; see [LICENSES/ELECHOUSE_CC1101-MIT.txt](LICENSES/ELECHOUSE_CC1101-MIT.txt).
+## Mainnet migration (2026-12-17)
+
+The project now targets MAINNET by default: firmware builds with TON_WALLET_TESTNET=0
+(networkGlobalId -239); testnet builds only via -DTON_WALLET_TESTNET=1.
+The phone app (Valet, AndroidStudioProjects\Valet) and pc_app broadcast only when the
+board reports network_id == -239 (Guard). The old testnet wallet on the board was
+wiped on 2026-12-17; a new mainnet wallet must be created on the board and funded
+before real transfers.

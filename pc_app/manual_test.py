@@ -1,4 +1,4 @@
-"""Manual on-board test scenario for the testnet desktop client.
+﻿"""Manual on-board test scenario for the mainnet desktop client.
 
 Run on a PC with the board connected; the ONLY confirmation is the physical
 hold of OK on the device screen (1.5 s). Prints statuses, addresses, amounts
@@ -34,7 +34,7 @@ def main():
     info = dev.get_address()
     log("device: %s network_id=%d ver=%d" % (info["raw"], info["network_id"], info["ver"]))
     if info["network_id"] != tp.BROADCAST_NETWORK:
-        log("FAIL: device network is not testnet; abort")
+        log("FAIL: device network is not mainnet; abort")
         return 1
 
     wc, hash_hex, _ = tp.parse_addr_input(args.dest)
@@ -86,7 +86,7 @@ def main():
     tx, wrapped = tb.broadcast_and_track(assembled["boc_hex"], info["raw"],
                                          info["pubkey"], lt_before)
     if tx is None:
-        log("sent to testnet; transaction not observed within 60 s")
+        log("sent to mainnet; transaction not observed within 60 s")
         return 0
     log("tx hash: %s" % th.tx_hash_hex(tx))
     log("tonviewer: %s" % th.tonviewer_tx(tx))

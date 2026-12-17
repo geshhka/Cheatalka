@@ -3961,6 +3961,12 @@ fr_poll(now);
             case 'E': btnEnter.longPressFlag = true; break;
             case 'b': btnBack.shortPressFlag = true; break;
             case 'B': btnBack.longPressFlag = true; break;
+            case 'x': {  // TEST-ONLY: wipe all stored wallets; no funds ops.
+                ton_wallet_wipe_all();
+                Serial.printf("[wallet] wipe exists=%d\n",
+                              ton_wallet_exists() ? 1 : 0);
+                break;
+            }
 #else
             // Prod: button emulation over USB is disabled (physical
             // buttons only); framed signing protocol still works.

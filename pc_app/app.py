@@ -1,8 +1,8 @@
-"""Desktop (Windows) testnet client for the ESP32-C3 TON wallet.
+﻿"""Desktop (Windows) mainnet client for the ESP32-C3 TON wallet.
 
 The app never sees or stores secrets: the device signs, the user confirms by
 holding OK on the device for 1.5 s. Broadcast happens only after the device
-bodyhash matches the host reconstruction and only for network_id == -3.
+bodyhash matches the host reconstruction and only for network_id == -239.
 """
 
 import queue
@@ -21,7 +21,7 @@ UI_TIMEOUT_S = 60  # mirrors the device review timeout
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("TON testnet client (подпись на плате)")
+        self.title("TON mainnet client (подпись на плате)")
         self.geometry("640x520")
         self.dev = None
         self.info = None
@@ -47,7 +47,7 @@ class App(tk.Tk):
 
         frm2 = ttk.Frame(self, padding=8)
         frm2.pack(fill="x")
-        ttk.Label(frm2, text="Получатель (raw или friendly testnet):").grid(row=0, column=0, sticky="w")
+        ttk.Label(frm2, text="Получатель (raw или friendly mainnet):").grid(row=0, column=0, sticky="w")
         self.dest_e = ttk.Entry(frm2, width=52)
         self.dest_e.grid(row=0, column=1, columnspan=2, sticky="w")
         ttk.Label(frm2, text="Сумма, TON:").grid(row=1, column=0, sticky="w")
@@ -129,14 +129,14 @@ class App(tk.Tk):
                 info = dev.get_address()
                 self.dev = dev
                 self.info = info
-                net = "TESTNET" if info["network_id"] == -3 else "СЕТЬ!=TESTNET"
+                net = "mainnet" if info["network_id"] == -239 else "СЕТЬ!=mainnet"
                 self.q.put(("info", "адрес платы %s | сеть %s (network_id=%d) | ver=%d"
                               % (info["raw"], net, info["network_id"], info["ver"])))
                 self.q.put(("log", "подключено: %s" % port))
-                if info["network_id"] != -3:
-                    self.q.put(("log", "ВНИМАНИЕ: сеть платы не testnet — broadcast заблокирован"))
+                if info["network_id"] != -239:
+                    self.q.put(("log", "ВНИМАНИЕ: сеть платы не mainnet — broadcast заблокирован"))
                 self.q.put(("wait", False))
-                self.q.put(("net_ok", info["network_id"] == -3))
+                self.q.put(("net_ok", info["network_id"] == -239))
             except Exception as e:
                 self.q.put(("log", "ошибка подключения: %s" % e))
             finally:
@@ -181,9 +181,9 @@ class App(tk.Tk):
             messagebox.showerror("Поля", str(e))
             return
         dest_raw = "%d:%s" % (wc, hash_hex)
-        net_ok = self.info["network_id"] == -3
+        net_ok = self.info["network_id"] == -239
         summary = ("сеть: %s\nполучатель: %s\nсумма: %s nanoTON\nкомментарий: %r\nseqno: %d"
-                   % ("testnet" if net_ok else "НЕ testnet (broadcast будет заблокирован)",
+                   % ("mainnet" if net_ok else "НЕ mainnet (broadcast будет заблокирован)",
                       dest_raw, nano, comment, seqno))
         if not messagebox.askyesno("Сводка", summary + "\n\nОтправить на плату?"):
             return
@@ -239,17 +239,17 @@ class App(tk.Tk):
                 self.q.put(("status", "bodyhash не совпал — НЕ отправлено"))
                 self.q.put(("log", "bodyhash mismatch: отправка заблокирована"))
                 return
-            self.q.put(("status", "bodyhash совпал; отправляю в testnet…"))
+            self.q.put(("status", "bodyhash совпал; отправляю в mainnet…"))
             tp.assert_network(self.info["network_id"])
             lt_before = th.prev_lt(self.info["raw"])
             tx, wrapped = tb.broadcast_and_track(assembled["boc_hex"], self.info["raw"],
                                                  self.info["pubkey"], lt_before)
             if tx is None:
                 self.q.put(("status", "отправлено; транзакция не найдена за 60 с"))
-                self.q.put(("log", "отправлено в testnet; транзакция не подтверждена за время опроса"))
+                self.q.put(("log", "отправлено в mainnet; транзакция не подтверждена за время опроса"))
                 return
             tx_hash = th.tx_hash_hex(tx)
-            self.q.put(("status", "транзакция в testnet"))
+            self.q.put(("status", "транзакция в mainnet"))
             self.q.put(("log", "tx hash: %s" % tx_hash))
             self.q.put(("link", th.tonviewer_tx(tx)))
         except tp.GuardRefusal as e:

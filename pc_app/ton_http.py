@@ -1,7 +1,7 @@
 """toncenter testnet v2 HTTP helpers for the desktop app (read-only + sendBoc).
 
 No API key is used or stored. Every helper refuses to run against mainnet:
-the module only ever talks to testnet.toncenter.com.
+the module only ever talks to toncenter.com (mainnet).
 """
 
 import base64
@@ -9,8 +9,8 @@ import json
 import urllib.parse
 import urllib.request
 
-BASE = "https://testnet.toncenter.com/api/v2/"
-TONVIEWER = "https://testnet.tonviewer.com"
+BASE = "https://toncenter.com/api/v2/"
+TONVIEWER = "https://tonviewer.com"
 
 
 class HttpError(Exception):

@@ -92,12 +92,12 @@ class TestSignResponse(unittest.TestCase):
 
 
 class TestGuard(unittest.TestCase):
-    def test_testnet_ok(self):
-        tp.assert_network(-3)
+    def test_mainnet_ok(self):
+        tp.assert_network(-239)
 
-    def test_mainnet_refused(self):
+    def test_testnet_refused(self):
         with self.assertRaises(tp.GuardRefusal):
-            tp.assert_network(-239)
+            tp.assert_network(-3)
 
     def test_unknown_refused(self):
         with self.assertRaises(tp.GuardRefusal):
@@ -140,12 +140,12 @@ class TestAddrInput(unittest.TestCase):
         self.assertEqual((wc, h), (0, self.H))
 
     def test_friendly_roundtrip(self):
-        fr = tp.make_friendly(0, self.H, False, True)
+        fr = tp.make_friendly(0, self.H, False, False)
         wc, h, _ = tp.parse_addr_input(fr)
         self.assertEqual((wc, h), (0, self.H))
 
-    def test_friendly_mainnet_refused(self):
-        fr = tp.make_friendly(0, self.H, False, False)
+    def test_friendly_testnet_refused(self):
+        fr = tp.make_friendly(0, self.H, False, True)
         with self.assertRaises(tp.GuardRefusal):
             tp.parse_addr_input(fr)
 
