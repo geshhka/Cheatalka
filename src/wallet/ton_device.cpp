@@ -174,8 +174,13 @@ void show_message(const char *msg, Sub next) {
 void draw_simple(const char *line1, const char *line2) {
     u8g2.firstPage();
     do {
-        u8g2.setFont(u8g2_font_10x20_t_cyrillic);
-        u8g2.setCursor(6, 28);
+        // 10x20 has a 10 px advance: at x=6 it fits only up to 12 chars
+        // (6+12*10=126). Longer messages ("Таймаут запроса", "Не распознано")
+        // drop to 6x12 so nothing is clipped on the 128 px display.
+        const bool wide = strlen(line1) > 12;
+        u8g2.setFont(wide ? u8g2_font_6x12_t_cyrillic
+                          : u8g2_font_10x20_t_cyrillic);
+        u8g2.setCursor(6, wide ? 30 : 28);
         u8g2.print(line1);
         if (line2) {
             u8g2.setFont(u8g2_font_6x12_t_cyrillic);

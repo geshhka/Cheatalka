@@ -1,103 +1,45 @@
-# Отчёт — Этап 8 (продуктовая доработка, подготовка к mainnet-решению)
+# Отчёт — Этап 8 (продуктовая доработка, диагностика ERR_PARSE, подготовка к фото)
 
-Дата: 16.12.2026. Mainnet-перевод НЕ выполнялся; host-guard не снимался.
-Коммит: `d806ac1a6c4969107853d17995dc366ab786b76a` (`d806ac1`).
-
-## Изменения
-
-- `src/wallet/ton_device.cpp`: сеть в заголовке первой страницы («Получатель TESTNET/MAINNET»);
-  network-aware подпись экрана адреса; ярлык `until:`; экран-сообщения «Отменено» (reject),
-  «Таймаут запроса» (60 с); `ton_wallet_ui_notice`; **фикс касательной строки** на raw-странице
-  адреса: базлайны 22/32/42/52 вместо 24/34/44/54 (последняя строка больше не касается
-  подсказки 5×8 на baseline 62).
-- `src/wallet/ton_device.h`, `src/main.cpp`: notice «Не распознано» при parse-fail.
-- `src/wallet/ton_keys.cpp/.h`, `src/wallet/ton_selftest.cpp`: BIP39/SLIP-0010 и всё тело
-  selftest-TU загейчены `TON_WALLET_SELFTEST_RUN` (в prod пустой TU, мёртвого кода нет).
-- `docs/USER_GUIDE.md` (новый): создание кошелька, запись 24 слов, сверка в Tonkeeper,
-  testnet-перевод через хост, смысл экранов, коды ошибок, mainnet-запрет.
-- `README.md`: ссылка на guide + заметки (mainnet не отправляет; testnet-only до отдельного
-  решения).
-- `REPORT_ETAP4-7.md`: раздел Этапа 8 + mainnet-готовность + SHA/размер prod.
-- `.gitignore`: добавлены `.work/`, `ton-check/node_modules/`, `__pycache__/`.
-- Удалён устаревший `ETAP4_REPORT.md` (содержал тестовый PIN).
+Дата: 17.12.2026. Mainnet-перевод НЕ выполнялся; host-guard не снимался.
+Коммиты: `d806ac1` (код кошелька V5R1, Этапы 4–7), `9be1e71` (таблица экранов,
+фикс базлайнов, доки), `7dede6e` (диагностика ERR_PARSE + фикс сети хоста +
+фикстура selftest), плюс последующий коммит с UI-фиксом шрифта сообщений и
+сверкой отчёта (см. `git log --oneline`, HEAD).
+Плата сейчас: debug+testnet сборка SHA-256
+`83DE4786CE0872D9EA69581024AF04DC730A432DB63EB10256C604622C1EEF58`.
+Prod-сборка на диске: SHA-256
+`E621E5A3BF3328D9BA3471F80620BCA9B4B87E7AD3A5A842408B5D1ABD354F03`,
+1 433 728 байт, RAM 118916 / Flash 1365118 (`.work/build_prod10.log`).
 
 ## 1. Таблица экранов подтверждения (расчёт)
 
-Метрики шрифтов взяты из заголовков u8g2 (`u8g2_fonts.c`) и подтверждены самим устройством
-в selftest (`font5x8 h=8 a=6 d=-1`, `font6x12 h=12 a=7 d=-2`):
-ячейка 6×12 — ascent 7 / descent 2; ячейка 5×8 — ascent 6 / descent 1.
-Габарит строки при baseline `b`: `[b-7, b+2]` для 6×12, `[b-6, b+1]` для 5×8.
-Ширина — верхняя граница `x + chars × cell` (глиф не шире ячейки).
-
-Вывод расчёта (`.work/screen_table.py` → `.work/screen_table_output.txt`):
-
-```
---- REVIEW page (title/line1/line2/hint/counter) ---
-  title      font=6x12 x=2   baseline=14  chars=18  width<=110  box=[7,16] OK
-  line1      font=6x12 x=2   baseline=32  chars=19  width<=116  box=[25,34] OK
-  line2      font=6x12 x=2   baseline=48  chars=17  width<=104  box=[41,50] OK
-  hint       font=5x8  x=0   baseline=62  chars=19  width<=95   box=[56,63] OK
-  pageno     font=5x8  x=100 baseline=62  chars=3   width<=115  box=[56,63] OK
-  => PASS
---- ADDRESS friendly page ---
-  label      font=6x12 x=2   baseline=11  chars=19  width<=116  box=[4,13] OK
-  line1      font=6x12 x=2   baseline=26  chars=16  width<=98   box=[19,28] OK
-  line2      font=6x12 x=2   baseline=38  chars=16  width<=98   box=[31,40] OK
-  line3      font=6x12 x=2   baseline=50  chars=16  width<=98   box=[43,52] OK
-  hint       font=5x8  x=2   baseline=62  chars=25  width<=127  box=[56,63] OK
-  => PASS
---- ADDRESS raw page (after fix) ---
-  label      font=6x12 x=2   baseline=11  chars=19  width<=116  box=[4,13] OK
-  line1      font=6x12 x=2   baseline=22  chars=17  width<=104  box=[15,24] OK
-  line2      font=6x12 x=2   baseline=32  chars=17  width<=104  box=[25,34] OK
-  line3      font=6x12 x=2   baseline=42  chars=17  width<=104  box=[35,44] OK
-  line4      font=6x12 x=2   baseline=52  chars=15  width<=92   box=[45,54] OK
-  hint       font=5x8  x=2   baseline=62  chars=25  width<=127  box=[56,63] OK
-  => PASS
---- 6x12 minimum check (сумма/адрес/сеть) ---
-  Сумма TON title                    font=6x12 -> OK (>=6x12)
-  Сумма line1 (TON)                  font=6x12 -> OK (>=6x12)
-  Сумма line2 (nano)                 font=6x12 -> OK (>=6x12)
-  Адрес title                        font=6x12 -> OK (>=6x12)
-  Адрес lines                        font=6x12 -> OK (>=6x12)
-  сеть в title (TESTNET/MAINNET)     font=6x12 -> OK (>=6x12)
-  label адреса                       font=6x12 -> OK (>=6x12)
-  адрес friendly/raw lines           font=6x12 -> OK (>=6x12)
-=== TABLE: PASS ===
-```
-
-Итог: на всех страницах подтверждения сумма, адрес и сеть нарисованы 6×12 (не мельче);
-нижняя граница всех страниц ≤ 63; пересечений габаритов нет; на raw-странице адреса после
-фикса зазор до подсказки 1 px (строки [45,54] и [56,63]).
-
-Фактические ширины, измеренные устройством в selftest: подсказка адреса 5×8 = 124 px
-(`wAddrHint=124`), заголовок адреса 6×12 = 112 px (`wAddrHead=112`) — обе ≤ 128.
+Метрики из заголовков u8g2 (`u8g2_fonts.c`), подтверждены устройством в selftest
+(`font5x8 h=8 a=6 d=-1`, `font6x12 h=12 a=7 d=-2`): габарит строки при baseline `b`:
+`[b-7, b+2]` для 6×12, `[b-6, b+1]` для 5×8; ширина — верхняя граница `x + chars × cell`.
+Вывод расчёта `.work/screen_table.py` → `.work/screen_table_output.txt`: `=== TABLE: PASS ===`
+(строки: review title b14/line1 b32/line2 b48/hint b62/counter b62; address friendly
+b11/26/38/50/hint b62; address raw b11/22/32/42/52/hint b62; все ширины ≤128,
+нижняя граница ≤63, пересечений нет; сумма/адрес/сеть — 6×12, не мельче).
+Фактические ширины с устройства: `wAddrHint=124` (5×8), `wAddrHead=112` (6×12).
+Дополнительно (после суб-агент-ревью): экраны SUB_MESSAGE («Отменено», «Таймаут запроса»,
+«Не распознано») при длине >12 знаков рисуются 6×12 вместо 10×20 — 10×20 имеет шаг
+10 px и при x=6 обрезался бы после 12 знаков (`src/wallet/ton_device.cpp`, `draw_simple`).
 
 ## 2. Фикс касательной строки (raw-страница адреса)
 
-Было: строки 24/34/44/54 (6×12), последняя габарит [47,56]; подсказка 5×8 baseline 62,
-габарит [56,63] — общая строка 56 (касание). Стало: 22/32/42/52 → [15,24],[25,34],[35,44],
-[45,54]; зазор до [56,63] = 1 px. Friendly-страница не менялась (26/38/50 → [43,52],
-зазор до [56,63] = 3 px). Проверено расчётом выше и сборкой.
+Было 24/34/44/54 (последний габарит [47,56] касался подсказки [56,63]); стало
+22/32/42/52 → [45,54], зазор 1 px. Проверено расчётом (§1) и сборкой.
 
-## 3. Коммит и полные выводы тестов
+## 3. Коммиты, SHA и выводы тестов на текущей плате (debug+testnet `83DE4786…`)
 
-Коммит: `d806ac1a6c4969107853d17995dc366ab786b76a`.
+### 3.1 Полный selftest (36/36)
 
-### 3.1 Debug selftest (полный вывод)
-
-Команда: сборка `PLATFORMIO_BUILD_FLAGS="-DTON_WALLET_DEBUG_PRINT_SEED=1
--DTON_WALLET_SELFTEST_RUN=1 -DTON_WALLET_TESTNET=1"`, `pio run -t upload`, затем
-`python .work/run_selftest.py` (отправляет `h` по COM12; raw-лог `.work/etap8_selftest_full.log`):
+Команда: `python .work/run_selftest.py` (скрипт шлёт `h` по COM12; на этой плате
+линия RTS не перезагружает плату, поэтому добавлен fallback: если за 15 с нет
+boot-лога, `h` отправляется из любого состояния). Полный вывод —
+`.work/etap8_selftest_fixed.log`:
 
 ```
-CH9329 ready (UART0 TX=21, RX off -> GPIO20 = SPI MOSI)
-ESP-NOW ready (ping via menu)
-[IR] Ready on GPIO8
-[CC1101] chip OK (part=0x00 ver=0x14)
-[CC1101] Ready (RAW OOK)
-[NRF24] chip OK
-Ready
 [wallet-selftest] sha256_abc PASS
 [wallet-selftest] pbkdf2_hmac_sha256_iter1 PASS
 [wallet-selftest] pbkdf2_hmac_sha256_iter4096 PASS
@@ -122,6 +64,7 @@ Ready
 [wallet-selftest] parse_fixture_crc_variant PASS
 [wallet-selftest] sign_fixture_matches_ton_core PASS
 [wallet-selftest] v5r1_parse_sign_fixture PASS
+[wallet-selftest] v5r1_wallet_id_network_mismatch PASS
 [wallet-selftest] jetton_fixture_rejected PASS
 [wallet-selftest] parse_rejects_bad_inputs PASS
 [wallet-selftest] ton_native_vector PASS
@@ -132,85 +75,84 @@ Ready
 [wallet-selftest] font6x12 h=12 a=7 d=-2 wAddrHead=112 PASS
 [wallet-selftest] pin_pbkdf2_ms=1492 PASS
 [wallet-selftest] wallet_storage_roundtrip_wtest PASS
-[wallet-selftest] rng_gen_attempts=296 PASS
-[wallet-selftest] done passed=35 failed=0
+[wallet-selftest] rng_gen_attempts=71 PASS
+[wallet-selftest] done passed=36 failed=0
 ```
 
-### 3.2 Негативы (полный вывод с командами)
+### 3.2 Повтор перевода `--no-create` (testnet)
 
-Лог `.work/etap8_negatives_full.log` (каждая команда после `=== CMD ===`):
+Команды (wtest пересоздан перед этим, т.к. selftest стирает namespace wtest):
+`python tools/ton_host_client.py --create-wtest …` затем
+`python tools/ton_host_client.py --no-create --dest 0:cdac97c9162b2e141ad4463828b2a70efdf8762b97e83563f352becf902e88a6 --amount 100000000 --comment "etap8 neg"`
+(лог `.work/repro_nocreate2.log`):
 
 ```
-=== CMD: python tools/ton_host_client.py --jetton --create-wtest --dest 0:cdac97c9162b2e141ad4463828b2a70efdf8762b97e83563f352becf902e88a6 --amount 100000000 --comment etap8 neg ===
+device network id for BoC wallet_id: -3
+signing cell hash: 1593f10938dfbfcab339d1603ddf7b989a9606fedc3609c08f4b71fdbfd2910b
+SIG: 1a813547e0c8aba4a5d33b6214b53d7dd904b3f2379c4d807c1f2ed5ca2ebab48136eafd1fd19511a3832e6f3d9870cb213182374cbbb126ffc8d02867de4105
+BODYHASH: 467c2b9fc7a8eff746d258ba251c879a3165a987ff43572a37166f884250931f
+assembled hash: 467c2b9fc7a8eff746d258ba251c879a3165a987ff43572a37166f884250931f match: True
+```
+
+### 3.3 Негативы (текущая сборка, лог `.work/etap8_negatives2.log`)
+
+```
+=== CMD: python tools/ton_host_client.py --jetton --no-create --dest 0:cdac… --amount 100000000 --comment etap8 neg ===
 ERR_PARSE from device, code: 2
-=== CMD: python .work/probe_over.py ===
-OVERSIZED -> ('0x86', 99, '04')
-=== CMD: python tools/ton_host_client.py --bad-crc --create-wtest --dest 0:cdac97c9162b2e141ad4463828b2a70efdf8762b97e83563f352becf902e88a6 --amount 100000000 --comment etap8 neg ===
+=== CMD: python tools/ton_host_client.py --bad-crc --no-create … ===
 BAD-CRC test -> cmd: 0x86 payload: 01
-=== CMD: python .work/probe_over.py ===
-OVERSIZED -> ('0x86', 99, '04')
-=== CMD: python tools/ton_host_client.py --action reject --create-wtest --dest 0:cdac97c9162b2e141ad4463828b2a70efdf8762b97e83563f352becf902e88a6 --amount 100000000 --comment etap8 neg ===
+=== CMD: python tools/ton_host_client.py --action reject --no-create … ===
 REJECT test -> cmd: 0x84
-=== CMD: python .work/probe_over.py ===
-OVERSIZED -> ('0x86', 99, '04')
-=== CMD: python tools/ton_host_client.py --action short --create-wtest --dest 0:cdac97c9162b2e141ad4463828b2a70efdf8762b97e83563f352becf902e88a6 --amount 100000000 --comment etap8 neg ===
+=== CMD: python tools/ton_host_client.py --action short --no-create … ===
 SHORT-press immediate frame (expect None): None
 SHORT-press then Back -> cmd: 0x84
-=== CMD: python .work/probe_over.py ===
-OVERSIZED -> ('0x86', 99, '04')
-=== CMD: python tools/ton_host_client.py --tamper --create-wtest --dest 0:cdac97c9162b2e141ad4463828b2a70efdf8762b97e83563f352becf902e88a6 --amount 100000000 --comment etap8 neg ===
-SIG: 1b3276edeaa9d85dac84cf8fefd333c2267acdf3b81edb7762c8306255ec09791422d7651549ee9ffcc21ae3c54388298a4ded96f01af048332d4509aff27001
-assembled hash: 57e8181a7cf76f24f27a6f1a2b366e94034c3a5859c6b439133ac51f58dc960c match: True
-TAMPER test assembled hash: b8a434d98fd71dfabfd8e498772eb592e50435590967e1c8325a28c3f254f520 device bodyhash match: False
+=== CMD: python tools/ton_host_client.py --tamper --no-create … ===
+SIG: 1a813547…de4105
+assembled hash: 467c2b9f…931f match: True
+TAMPER test assembled hash: ea6814eb…ee31 device bodyhash match: False
 TAMPER_MISMATCH_REFUSED
-=== CMD: python .work/probe_over.py ===
-OVERSIZED -> ('0x86', 99, '04')
-=== CMD: python tools/ton_host_client.py --action timeout --create-wtest --dest 0:cdac97c9162b2e141ad4463828b2a70efdf8762b97e83563f352becf902e88a6 --amount 100000000 --comment etap8 neg ===
+=== CMD: python tools/ton_host_client.py --action timeout --no-create … ===
 TIMEOUT test -> cmd: 0x85
-=== CMD: python .work/probe_over.py ===
-OVERSIZED -> ('0x86', 99, '04')
 ```
 
-Расшифровка кодов: `0x86` = кадр отклонён/ошибка транспорта (payload 01 = bad CRC,
-04 = oversized); `0x84` = отменено пользователем; `0x85` = таймаут; `ERR_PARSE code=2`
-= сообщение не распознано (jetton). Tamper: устройство отказало, потому что bodyhash
-подписанного != показанному (match: False → REFUSED).
+### 3.4 Prod-сборка (по факту, без переноса старых значений)
 
-### 3.3 Prod-сборка (после фикса)
+- `Get-FileHash .pio\build\esp32-c3-supermini\firmware.bin` →
+  `E621E5A3BF3328D9BA3471F80620BCA9B4B87E7AD3A5A842408B5D1ABD354F03`
+- `(Get-Item …).Length` → **1433728**
+- `pio run` (`.work/build_prod10.log`): RAM 118916 / Flash 1365118
+- Байт-аудит (`python .work/binsearch.py …`): wallet-test NOT FOUND,
+  wallet-selftest NOT FOUND, TEMP-DIAG NOT FOUND, тестовый PIN NOT FOUND,
+  TON_WALLET_DEBUG_PRINT_SEED NOT FOUND, wallet-debug-seed NOT FOUND
 
-- SHA-256 `31F72FDAF40619EBD0E7F60336D4B26087398075098B5A817DF918246E71073C`
-  (build_prod9b, с serial-логом причин отказа; предыдущая `396F70A7…87B3`
-  заменена сборкой с логом)
-- Размер **1 433 680 байт**; RAM **118916** / Flash **1365082** (pio run, build_prod9b.log)
-- Байт-аудит (6 маркеров: wallet-test, wallet-selftest, TEMP-DIAG, тестовый PIN,
-  TON_WALLET_DEBUG_PRINT_SEED, wallet-debug-seed): все NOT FOUND
-- Boot ~1 с, selftest-строк 0; mainnet-guard цел
+## 4. Список страниц для фото (точный порядок кадров)
 
-## 4. Список страниц для фото (нумерованный)
+Условия: плата = debug+testnet `83DE4786…` (на старых сборках заголовок страниц
+1–2 обрезан до «Получатель TESTNE» — если так на фото, перепрошить); получатель
+`0:cdac97c9…` не инициализирован на testnet (перепроверить перед съёмкой);
+wtest создан (`--create-wtest`) или уже существует.
+ВНИМАНИЕ: хост по умолчанию `--action confirm` сам листает и подписывает через ~8 с —
+появилось `[sign] PAGE 1/8` в выводе хоста: один раз Ctrl+C; устройство держит
+review-экран и 60-с таймер; листать физическим Down и снимать кадры.
+В кадрах только экран платы.
 
-Снимать на debug+testnet-сборке (wtest создаётся флагом `--create-wtest`; prod-сборку
-для фото не шить). Команды из каталога проекта, COM12:
-
-1. Подтверждение стр. 1/8 — «Получатель TESTNET» (raw-адрес, чанк 1)
-2. Подтверждение стр. 2/8 — «Получатель TESTNET» (чанк 2)
-3. Подтверждение стр. 3/8 — «Адрес TESTNET» (friendly, чанк 1)
-4. Подтверждение стр. 4/8 — «Адрес TESTNET» (чанк 2)
-5. Подтверждение стр. 5/8 — «Сумма TON»
-6. Подтверждение стр. 6/8 — «Режим»
-7. Подтверждение стр. 7/8 — «Комментарий»
-8. Подтверждение стр. 8/8 — «Seqno»
-9. «ВНИМАНИЕ» (bounce → uninit, средства вернутся)
-10. «Отменено» (reject)
-11. «Таймаут» (timeout 60 с)
-
-Как получить:
-- Страницы 1–8: `python tools/ton_host_client.py --create-wtest --dest 0:cdac97c9162b2e141ad4463828b2a70efdf8762b97e83563f352becf902e88a6 --amount 100000000 --comment etap8 neg`
-  → устройство показывает review-страницы; в течение 60 с листать Down и фотографировать
-  1–8 по порядку (после 60 с сам перещёлкнёт в «Таймаут»).
-- Страница 9: тот же comando с `--allow-bounce-uninit` (запрос с bounce=1 на
-  неинициализированный получатель) → первая страница «ВНИМАНИЕ».
-- Страница 10: тот же comando с `--action reject`.
-- Страница 11: тот же comando с `--action timeout` (или просто не нажимать ничего 60 с).
+1. Review 1/8 — заголовок «Получатель TESTNET»; строки «0:cdac97c9162b2e141ad» и
+   «4463828b2a70efdf8762b»; подсказка «Down далее»; счётчик «1/8».
+2. Review 2/8 — «Получатель TESTNET»; «97e83563f352becf902e8» и «8a6»; «2/8».
+3. Review 3/8 — «Адрес TESTNET»; «0QDNrJfJFisuFBrURjgos» и «qcO_fh2K5foNWPzUr7PkC»; «3/8».
+4. Review 4/8 — «Адрес TESTNET»; «6Ipmwg»; пустая вторая строка; «4/8».
+5. Review 5/8 — «Сумма TON»; «0.1 TON» и «100000000»; «5/8».
+6. Review 6/8 — «Режим»; «mode:3 bounce:0» и «ihr_disabled:1»; «6/8»
+   (если получатель станет active — «bounce:1»; перепроверить состояние).
+7. Review 7/8 — «Комментарий»; «etap8 neg»; пустая вторая строка; «7/8».
+8. Review 8/8 — «Seqno»; «seqno: 0» и «valid_until: -»; подсказка «OK удерж. - подпись»;
+   «8/8». НЕ держать OK (иначе подпись и отправка кадра 0x83).
+9. «ВНИМАНИЕ» первой страницей (команда с `--allow-bounce-uninit`) — заголовок
+   «ВНИМАНИЕ»; «bounce -> uninit» и «средства вернутся»; счётчик «1/9».
+10. «Отменено» (`--action reject`) — полный экран SUB_MESSAGE: «Отменено» (10×20)
+    и «Back - меню»; держится до нажатия клавиши.
+11. «Таймаут запроса» (`--action timeout` или просто 60 с без действий) — SUB_MESSAGE:
+    «Таймаут запроса» (6×12 после UI-фикса, влезает целиком) и «Back - меню».
 
 ## 5. Mainnet-готовность (блокеры, doc-only)
 
@@ -230,62 +172,104 @@ signing cell hash `1593f109…`.
 
 - `src/main.cpp:3808-3809`: `if (!ton_wallet_sign_begin(boc_pl, boc_len, recip_uninit))
   fr_send_err(id, 2);` — кадровый код 2 = ЛЮБОЙ отказ sign_begin; внутренний
-  `TonParseError` по проводу не передаётся (поэтому jetton и этот случай оба «code 2»).
+  `TonParseError` по проводу не передаётся.
 - `src/wallet/ton_device.cpp:1122` (`ton_wallet_sign_begin`):
   `if (!ton_parse_sign_request(boc, len, wid, ver, &g_sign_req, &err)) return false;`
 - `src/wallet/ton_message.cpp:439-440`: `if (out->wallet_id != expected_wallet_id)
   return fail_with(out_err, TON_PARSE_ERR_WALLET_ID);` — сработавшая проверка (код 5).
-- Причина добавлена в serial-лог (код + имя проверки, без секретов):
-  `[sign] fail reason=parse err=5(WALLET_ID)` (тон_device.cpp, все точки отказа
-  sign_begin теперь логируют `reason=`).
+- Serial-лог причин (код + имя, без секретов): `[sign] fail reason=parse err=5(WALLET_ID)`
+  и другие `reason=` точки отказа sign_begin.
 
 ### 6.2 Разбор того же BoC на хосте (@ton/core 0.63.1, `ton-check/analyze_boc.mjs`)
 
-Вывод: `.work/analyze_out.txt`. TL-B валиден полностью: opcode `0x7369676e`,
-wallet_id word `0x7ffffffd`, valid_until `0xffffffff`, seqno 0, sendMsg tag
-`0x0ec3c86d` mode 3, bounce=false, src addr_none, dest `EQDNrJfJF…`,
-value 100000000, comment `"etap8 neg"`, без хвоста. Не проходит проверку против
-mainnet-устройства поле **wallet_id**: слово `0x7ffffffd` кодирует
-networkGlobalId=-3 (testnet); mainnet-устройство ожидает `0x7fffff11`
-(-239 ^ 0x80000000). На testnet-устройстве то же слово совпадает — поэтому на
-debug+testnet сборках перевод проходил.
+Вывод `.work/analyze_out.txt`: TL-B валиден полностью (opcode `0x7369676e`,
+wallet_id word `0x7ffffffd`, valid_until `0xffffffff`, seqno 0, sendMsg `0x0ec3c86d`
+mode 3, bounce=false, src addr_none, value 100000000, body 0x0 «etap8 neg», без хвоста).
+Не проходит против mainnet-устройства поле **wallet_id**: слово `0x7ffffffd` кодирует
+networkGlobalId=-3; mainnet-устройство ожидает `0x7fffff11`. На testnet-устройстве
+слово совпадает — поэтому на debug+testnet перевод проходил.
 
 ### 6.3 Сравнение с фикстурами Этапа B/7
 
-Фикстуры (`kV5FixtureSigningBoc`, wallet_id word `0x7ffffffd`) парсились на
-debug+testnet сборках — сеть в BoC и в прошивке совпадала. Не изменилось: парсер,
-логика BoC на хосте, версия кошелька (v5r1 wc0 sub0). Изменилось только окружение
-прогона: команда выполнялась против **prod (mainnet -239)** сборки, тогда как
-`gen_sign_boc.mjs` с Этапа B жёстко кодировал `networkGlobalId: -3`.
+Фикстуры (`kV5FixtureSigningBoc`, word `0x7ffffffd`) парсились на debug+testnet.
+Не изменилось: парсер, логика BoC, версия кошелька (v5r1 wc0 sub0). Изменилось
+окружение прогона: prod-сборка (mainnet -239) против жёстко зашитых в
+`gen_sign_boc.mjs` -3 с Этапа B.
 
 ### 6.4 Минимальный фикс + фикстура в selftest
 
-- `tools/ton_host_client.py`: network id берётся из ответа GET_ADDRESS (байты 66..70,
-  уже парсились) и передаётся в `gen_sign_boc.mjs`; флаг `--net-id` для диагностики.
-- `ton-check/gen_sign_boc.mjs`: 7-й аргумент networkGlobalId (по умолчанию -3).
-- `src/wallet/ton_fixtures.h`: `kV5FixtureMainnetNetBoC` (то же сообщение,
-  wallet_id word для -239) + `kV5FixtureMainnetWalletId`.
-- `src/wallet/ton_selftest.cpp`: проверка `v5r1_wallet_id_network_mismatch`
-  (testnet-парсер отклоняет mainnet-net BoC с `TON_PARSE_ERR_WALLET_ID`; принимает
-  при совпадении ожидаемого слова). Selftest: **36/36 PASS**
-  (лог `.work/etap8_selftest_fixed.log`).
-- Повтор перевода с `--no-create` (debug+testnet): SIG
-  `510b123a…06047d06`, BODYHASH `9c605fd2…1c13e2` == assembled hash,
-  `match: True` (`.work/repro_nocreate.log`, `.work/repro_create.log`).
+Файлы коммита `7dede6e` (сверено с `git show --stat`): `tools/ton_host_client.py`
+(сеть из GET_ADDRESS байты 66..70 + флаг `--net-id`), `ton-check/gen_sign_boc.mjs`
+(7-й аргумент networkGlobalId), `src/wallet/ton_fixtures.h` (`kV5FixtureMainnetNetBoC`,
+`kV5FixtureMainnetWalletId`), `src/wallet/ton_selftest.cpp` (проверка
+`v5r1_wallet_id_network_mismatch`), `src/wallet/ton_device.cpp` (логи `reason=`),
+`ton-check/analyze_boc.mjs` (новый, хост-диагностика), `REPORT_ETAP4-7.md`,
+`REPORT_ETAP8.md`, `docs/USER_GUIDE.md` (SHA/размер по факту).
+Selftest: 36/36 (§3.1). Повтор `--no-create`: §3.2 (match: True).
 
 ### 6.5 Проверка на fixed-сборках
 
-- debug+testnet: ERR_PARSE исчез; подпись совпала с хостом (SIG/bodyhash match: True).
-- prod: с `--net-id -3` старое падение воспроизводится **с причиной**:
-  `[sign] fail reason=parse err=5(WALLET_ID)` + `0x86/02`
-  (`.work/repro_prod_netm3.log`); с исправленным хостом (сеть с устройства = -239)
-  `0x86/02` нет — устройство доходит до ввода PIN (parse пройден;
-  `.work/repro_prod_fixed.log`). Подпись на prod через хост невозможна by design:
-  serial-CLI и обход PIN загейчены selftest-сборкой.
-- На плате сейчас debug+testnet сборка SHA `C15D79B624F30E5A8A222662505C5E1BCA32C718A05B10E77FDFDF77ECAC761E`
-  (для фото по п. 4).
+- debug+testnet: ERR_PARSE исчез; подпись совпала с хостом (§3.2, match: True).
+- prod (прогон на prod-сборке тех же исходных путей разбора, логи
+  `.work/repro_prod_netm3.log`, `.work/repro_prod_fixed.log`): с `--net-id -3`
+  старое падение воспроизводится с причиной `[sign] fail reason=parse err=5(WALLET_ID)`
+  + `0x86`/code 2; с исправленным хостом (сеть с устройства -239) `0x86/02` нет —
+  устройство доходит до ввода PIN (parse пройден). Подпись на prod через хост
+  невозможна by design: serial-CLI и обход PIN загейчены selftest-сборкой.
+- На плате сейчас debug+testnet `83DE4786…` (для фото по §4).
 
-## Статус
+## 7. Ревью безопасности диффа `7dede6e` (суб-агент, read-only)
 
-Этап 8 закрывается пользователем после фото (п. 4). Mainnet-перевод — только после
-отдельного решения.
+- F1 (`tools/ton_host_client.py:419-422,188,286-287,320-326,438-441`): guard
+  `REFUSE_BROADCAST_MAINNET_OR_UNKNOWN` не изменён, завязан только на
+  `dev.network_id != -3` (unknown тоже отказ); `--net-id` не трогает guard и
+  подтверждение на устройстве. GUARD_OK: yes.
+- F2 (`ton-check/gen_sign_boc.mjs:6,10,22,28`): `--net-id` меняет только wallet_id
+  слово unsigned-BoC; генератор без сети/ соктов; рассогласование отклоняется
+  устройством до review.
+- F3 (`src/wallet/ton_device.cpp:1093,1097,1104,1110,1124-1125,1134`): логи печатают
+  только причины/имена кодов; без PIN/мнемоники/ключей/адресов. LOG_SECRETS: no.
+- F4 (`src/wallet/ton_fixtures.h:42-43`, `ton_selftest.cpp:456-479,801,11,22`,
+  `platformio.ini:20`, `src/main.cpp:3949,3960`): фикстура и проверка только в
+  selftest-TU под `#if TON_WALLET_SELFTEST_RUN`; в prod TU пустой (проверено
+  компилятором проекта на scratch-реплике): PROD_LEAK: no.
+- F5: других регрессий нет (analyze_boc.mjs — хост-диагностика без сети и без
+  устройства; доки — без секретов).
+
+## 8. Сверка отчёта с логами (суб-агент) и внесённые исправления
+
+- D1: §6.4 ссылался на `.work/etap8_selftest_fixed.log` со старым содержимым;
+  исправлено: лог перезаписан свежим прогоном 36/36 (§3.1).
+- D2: `analyze_out.txt` показывал `[object Object]` вместо value; исправлено:
+  `analyze_boc.mjs` печатает `value(grams): 100000000`, лог перезаписан (§6.2).
+- D3: отчёт приписывал всё одному коммиту `d806ac1`; исправлено: шапка перечисляет
+  `d806ac1` / `9be1e71` / `7dede6e` + последующий коммит.
+- D4: в §6 не учитывались `ton-check/analyze_boc.mjs` и доки; исправлено в §6.4.
+- Дополнительно (суб-агент фото-проверки): «Таймаут запроса»/«Не распознано» в 10×20
+  обрезались (150/130 px > 128); исправлено в `draw_simple` (6×12 при >12 знаков);
+  friendly-адрес на review-страницах — форма `0QD…` (testnet non-bounceable), не `EQD…`.
+
+## 9. Статус пунктов
+
+| Пункт | Статус |
+|---|---|
+| Таблица экранов, ширины/базлайны/6×12 | проверено командой (screen_table.py + selftest font-метрики) |
+| Фикс касательной строки raw-страницы | проверено командой (расчёт + сборка) |
+| UI-фикс шрифта SUB_MESSAGE | проверено сборкой; вёрстка ждёт фото |
+| Selftest 36/36 | проверено командой (§3.1) |
+| Перевод --no-create, SIG/bodyhash match | проверено командой (§3.2) |
+| Негативы ×6 | проверено командой (§3.3) |
+| Prod SHA/размер/RAM/Flash/аудит | проверено командой (§3.4) |
+| Prod-лог причины WALLET_ID | проверено командой (§6.5, prod-прогон) |
+| Ревью безопасности диффа | проверено суб-агентом (§7) |
+| Сверка отчёта с логами | проверено суб-агентом; исправления внесены (§8) |
+| Доступность 11 экранов для фото | проверено суб-агентом (код+логи); зрительное подтверждение — ждёт фото |
+| Вёрстка по фото | ждёт фото пользователя |
+| Mainnet-перевод / снятие guard | не проверено by design (guard цел) |
+
+## 10. Что осталось открытым
+
+1. Фото 11 кадров по §4 (закрывает вёрстку и Этап 8).
+2. Mainnet-решение и блокеры §5 (отдельное решение пользователя).
+3. Prod-сборка на плате не нужна для фото; prod-бинарник лежит в `.pio/build`
+   (SHA §3.4) — прошивать его сейчас не требуется.
