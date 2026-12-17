@@ -13,6 +13,7 @@ This client never sees private keys or mnemonics. Broadcast is opt-in.
 import argparse
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
@@ -23,7 +24,8 @@ import serial
 
 PORT = 'COM12'
 BAUD = 115200
-ROOT = r'C:\Users\Admin\Desktop\proshivki\ESPC3SLIM\sketch_nov28a'
+# Repo root, relative to this file (no personal machine paths in the repo).
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHARSET = '0123456789abcdefghijklmnopqrstuvwxyz'
 
 
@@ -275,7 +277,8 @@ def main():
     ap.add_argument('--jetton', action='store_true', help='build jetton-like body (negative test)')
     ap.add_argument('--bad-crc', action='store_true', help='send SIGN_TX with bad CRC (negative test)')
     ap.add_argument('--action', choices=['confirm', 'reject', 'timeout', 'short'], default='confirm')
-    ap.add_argument('--pin', default='a1b2c3', help='wtest selftest PIN (empty = manual)')
+    ap.add_argument('--pin', default=os.environ.get('VALET_TEST_PIN', ''),
+                    help='wtest selftest PIN (empty = manual; no credentials in repo)')
     ap.add_argument('--no-create', action='store_true')
     ap.add_argument('--create-wtest', action='store_true', help='always (re)create wtest wallet via CLI W')
     ap.add_argument('--broadcast', action='store_true')
