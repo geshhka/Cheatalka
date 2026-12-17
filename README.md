@@ -129,4 +129,8 @@ The project now targets MAINNET by default: firmware builds with TON_WALLET_TEST
 The phone app (Valet, AndroidStudioProjects\Valet) and pc_app broadcast only when the
 board reports network_id == -239 (Guard). The old testnet wallet on the board was
 wiped on 2026-12-17; a new mainnet wallet must be created on the board and funded
-before real transfers.
+before real transfers.## Version
+
+v2.0.0 — TON wallet edition: offline V5R1 wallet signing (mainnet), BLE GATT
+transport (NUS), USB frame protocol, pc_app desktop client, selftest suite.
+The boot log prints the firmware version (`Starting Cheatalka ... v2.0.0`).

@@ -9,6 +9,9 @@
 //  CH9329: UART0 TX=GPIO21
 // ============================================================
 
+// v2.0.0: TON wallet edition (V5R1 offline signing, mainnet, BLE transport).
+#define FW_VERSION "2.0.0"
+
 // ==================== ПИНЫ (ESP32-C3 SuperMini) ====================
 #define OLED_SDA       6
 #define OLED_SCL       7
@@ -3627,7 +3630,7 @@ void setup() {
     if (rreason == ESP_RST_DEEPSLEEP)
         Serial.println(F("\n[boot] wake from deep sleep"));
     else
-        Serial.println(F("\nStarting Cheatalka (ESP32-C3)..."));
+        Serial.printf("\nStarting Cheatalka (ESP32-C3) v%s...\n", FW_VERSION);
 
     pinMode(BTN_BACK, INPUT_PULLUP);
     analogReadResolution(12);
