@@ -133,4 +133,19 @@ before real transfers.## Version
 
 v2.0.0 — TON wallet edition: offline V5R1 wallet signing (mainnet), BLE GATT
 transport (NUS), USB frame protocol, pc_app desktop client, selftest suite.
-The boot log prints the firmware version (`Starting Cheatalka ... v2.0.0`).
+The boot log prints the firmware version (`Starting Cheatalka ... v2.0.0`).## Python-скрипты и подтверждение транзакций
+
+В репозитории (и в zip-ассете релиза v2.0.0) лежат питон-скрипты:
+
+- `pc_app/app.py` — GUI-клиент (tkinter): подключение к плате, сводка, запуск
+  запроса на подпись, broadcast после сверки bodyhash.
+- `pc_app/manual_test.py` — CLI-сценарий ручного перевода на плате.
+- `pc_app/ton_protocol.py`, `pc_app/ton_http.py`, `pc_app/ton_broadcast.py`,
+  `pc_app/test_protocol.py` — протокол/сеть/сборка BoC/тесты.
+- `tools/ble_test.py` — BLE-проверка связи (PING / GET_ADDRESS).
+- `tools/ton_host_client.py` — клиент по USB-serial (кадры TN-протокола).
+
+ВАЖНО про подтверждение: ни один скрипт не подтверждает подпись сам.
+Подписывает и подтверждает ТОЛЬКО плата физическим удержанием OK (1.5 с) на
+своём экране review; скрипты лишь отправляют запрос (SIGN_TX), ждут результат
+и делают broadcast только после совпадения bodyhash и проверки сети (guard).
