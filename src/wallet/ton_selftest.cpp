@@ -701,6 +701,15 @@ bool test_font_metrics() {
              (int)u8g2.getDescent(),
              u8g2.getUTF8Width("TON адрес (mainnet)"));
     check(name2, true);
+    // Review titles are drawn at x=2 in 6x12: the whole title must fit in
+    // 128 - 2 px, otherwise the network word gets clipped on the panel.
+    const uint32_t wRecv = u8g2.getUTF8Width("Получатель TESTNET");
+    const uint32_t wMain = u8g2.getUTF8Width("Получатель MAINNET");
+    char name3[128];
+    snprintf(name3, sizeof(name3),
+             "font6x12 wRecvTitle=%u wMainTitle=%u limit=%u",
+             (unsigned)wRecv, (unsigned)wMain, (unsigned)(128u - 2u));
+    check(name3, wRecv <= 128u - 2u && wMain <= 128u - 2u);
     return true;  // counted via check() calls above
 }
 

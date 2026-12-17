@@ -56,10 +56,15 @@ uint32_t g_last_permille = 0;
 
 // --- Offline signing review state (Etapa B) ---
 struct SignPage {
-    char title[28];
+    // Bytes, not chars: UTF-8 "Получатель MAINNET" is 28 bytes + NUL = 29,
+    // so a 28-byte buffer truncated the network word on the panel.
+    enum { kTitleCap = 32 };
+    char title[kTitleCap];
     char line1[40];
     char line2[40];
 };
+static_assert(SignPage::kTitleCap >= 29,
+              "SignPage.title must hold UTF-8 'Получатель MAINNET' + NUL");
 TonSignRequest g_sign_req;
 TonSignState g_sign_state = TON_SIGN_IDLE;
 bool g_sign_parsed = false;
@@ -424,7 +429,7 @@ static bool sign_build_pages(void) {
         if (t->dest_workchain != 0 && t->dest_workchain != -1) return false;
         char raw[80];
         sign_raw_addr(t->dest_workchain, t->dest_hash, raw, sizeof(raw));
-        char ptitle[28];
+        char ptitle[SignPage::kTitleCap];
         snprintf(ptitle, sizeof(ptitle), "Получатель %s", net);
         if (!sign_add_chunked(ptitle, raw)) return false;
         char friendly[TON_ADDRESS_FRIENDLY_LEN + 1];
@@ -1041,7 +1046,9 @@ void ton_wallet_ui_draw(void) {
         }
         case SUB_SIGN_REVIEW: {
             // 6x12 throughout: title b=14 [7,16], lines b=32 [25,34] and
-            // b=48 [41,50]; hint 5x8 b=62 [56,61]. No overlaps, <=63.
+            // b=48 [41,50]; hint 5x8: b=62 [56,63] on non-last pages,
+            // b=57 [51,58] on the last page; counter 5x8 b=62 [56,63].
+            // No overlaps, all boxes <= 63.
             const SignPage &pg = g_sign_pages[g_sign_page < g_sign_page_count
                                                   ? g_sign_page
                                                   : 0];
@@ -1055,11 +1062,16 @@ void ton_wallet_ui_draw(void) {
                 u8g2.setCursor(2, 48);
                 u8g2.print(pg.line2);
                 u8g2.setFont(u8g2_font_5x8_t_cyrillic);
-                u8g2.setCursor(0, 62);
-                if (g_sign_page + 1 >= g_sign_page_count)
+                // Last page: the sign hint gets its own line (b57, box
+                // [51,58]) so it neither touches the counter at b62 nor
+                // crowds it; other pages keep the hint at b62.
+                if (g_sign_page + 1 >= g_sign_page_count) {
+                    u8g2.setCursor(0, 57);
                     u8g2.print("OK удерж. - подпись");
-                else
+                } else {
+                    u8g2.setCursor(0, 62);
                     u8g2.print("Down далее");
+                }
                 u8g2.setCursor(100, 62);
                 u8g2.print((int)g_sign_page + 1);
                 u8g2.print("/");
