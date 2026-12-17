@@ -160,9 +160,18 @@ async def find_device(name: str, scan_timeout: float):
         print("[FAIL] scan error: %s" % e)
         return None
     candidates = []
-    for dev, adv in results.items():
-        nm = adv.local_name or dev.name or ""
-        candidates.append((nm, dev.address, dev, adv.rssi))
+    pairs = results.items() if isinstance(results, dict) else list(results)
+    for dev, adv in pairs:
+        if isinstance(adv, (tuple, list)):
+            # some bleak builds yield (device, advertisement) pairs
+            dev, adv = adv if adv else (dev, None)
+        if adv is None:
+            nm = getattr(dev, "name", None) or ""
+            rssi = None
+        else:
+            nm = adv.local_name or getattr(dev, "name", None) or ""
+            rssi = getattr(adv, "rssi", None)
+        candidates.append((nm, dev.address, dev, rssi))
     if not candidates:
         print("[FAIL] no BLE devices found during the scan")
         return None
