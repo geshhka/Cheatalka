@@ -76,6 +76,34 @@ mainnet (signing is testnet-verified only); mainnet requires a separate explicit
 Test wallets created on debug builds that print the seed are compromised - do not use them for
 funds.
 
+## Приложение ПК (testnet)
+
+В каталоге `pc_app/` — локальное desktop-приложение (Windows, Python 3 + tkinter)
+для тестового перевода через плату по USB-serial. Приложение НЕ хранит и НЕ
+видит секретов: подпись выполняет плата, подтверждение — только удержанием OK
+1,5 с на экране платы. Broadcast только в testnet (`network_id == -3`); при
+иной сети сети отправка блокируется с показом причины.
+
+Запуск:
+
+```
+cd pc_app
+pip install pyserial
+python app.py            # GUI
+python test_protocol.py  # юнит-тесты протокола (без устройства)
+python manual_test.py --port COM12 --dest 0:<hash> --amount-ton 0.05
+```
+
+Требования: Python 3.10+, Node.js на PATH и установленные `ton-check/node_modules`
+(`npm install` в `ton-check/`) — сборка/обёртка BoC выполняется существующими
+node-скриптами `gen_sign_boc.mjs` / `assemble_signed.mjs` / `wrap_external.mjs`.
+Протокол прошивки не изменяется: используются существующие команды PING (0x01),
+GET_ADDRESS (0x02), SIGN_TX (0x03) и ответы 0x83/0x84/0x85/0x86.
+
+Опционально exe: `pip install pyinstaller; pyinstaller --onefile --windowed app.py`
+(в каталоге `dist/`; node-скрипты при этом должны оставаться рядом с приложением
+или быть добавлены в bundle).
+
 ## Privacy
 
 This repository does not include personal Wi-Fi credentials, passwords, tokens, private keys, runtime captures, saved macros, vault contents, local machine paths, or user-specific configuration. Runtime data is stored on device LittleFS or in RAM and is not required to build the firmware.
