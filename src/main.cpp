@@ -48,6 +48,7 @@
 U8G2_SSD1306_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, U8X8_PIN_NONE);
 #include "nrf24.h"
 #include "ble_remote.h"
+#include "ble_transport.h"
 #include "ir_remote.h"
 #include "cc1101.h"
 
@@ -3681,6 +3682,15 @@ void setup() {
     lastActivityMs = millis();
     screenOn = true;
 
+    // BLE GATT transport (Nordic UART Service) carrying the same TN frame
+    // protocol as the serial link. Advertises as "ValetBoard". This is a byte
+    // pipe only: it adds no commands and never confirms/signs remotely.
+    if (ble_transport_begin()) {
+        Serial.println(F("[ble] ValetBoard GATT transport up"));
+    } else {
+        Serial.println(F("[ble] transport init failed (continuing serial-only)"));
+    }
+
     Serial.println(F("Ready"));
 }
 
@@ -3720,6 +3730,12 @@ static uint16_t fr_crc16(const uint8_t *data, size_t len) {
     return fr_crc16_update(0xFFFFu, data, len);
 }
 
+// Largest payload fr_send() will also mirror to the BLE GATT transport. The
+// protocol's own responses are far smaller (PONG=4, GET_ADDRESS=70,
+// SIGN_RESULT=96); anything larger still goes out over Serial, it is just not
+// copied to BLE. Keeps the stack frame in fr_send small and bounded.
+#define FR_BLE_MAX_PAYLOAD 256
+
 static void fr_send(uint8_t cmd, uint8_t id, const uint8_t *payload, uint16_t len) {
     uint8_t hdr[7] = {(uint8_t)'T', (uint8_t)'N', 1, cmd, id,
                       (uint8_t)(len & 0xFF), (uint8_t)(len >> 8)};
@@ -3729,6 +3745,23 @@ static void fr_send(uint8_t cmd, uint8_t id, const uint8_t *payload, uint16_t le
     if (payload && len) Serial.write(payload, len);
     uint8_t cb[2] = {(uint8_t)(crc & 0xFF), (uint8_t)(crc >> 8)};
     Serial.write(cb, 2);
+
+    // Mirror the exact same frame bytes to the BLE GATT transport. This is a
+    // no-op unless a central is connected and subscribed; Serial behaviour is
+    // unchanged either way. No frame payload is logged.
+    if (len <= FR_BLE_MAX_PAYLOAD) {
+        uint8_t frame[7 + FR_BLE_MAX_PAYLOAD + 2];
+        uint16_t off = 0;
+        memcpy(frame + off, hdr, 7);
+        off += 7;
+        if (payload && len) {
+            memcpy(frame + off, payload, len);
+            off += len;
+        }
+        memcpy(frame + off, cb, 2);
+        off += 2;
+        ble_transport_enqueue_tx(frame, off);
+    }
 }
 
 static void fr_send_err(uint8_t id, uint8_t code) {
@@ -3905,6 +3938,14 @@ static bool fr_feed(uint8_t b, unsigned long now) {
     }
 }
 
+// BLE receive sink: hands each byte drained from the BLE RX ring to the shared
+// TN frame parser. This runs on the main loop task (ble_transport_poll never
+// calls it from the NimBLE callback), so fr_feed's non-thread-safe state is
+// only ever touched here and from the serial path in handleSerialTestCli.
+static void ble_transport_rx_sink(uint8_t b, unsigned long now) {
+    fr_feed(b, now);
+}
+
 void handleSerialTestCli(unsigned long now) {
 fr_poll(now);
     if (Serial.available() > 0) {
@@ -4018,6 +4059,11 @@ void loop() {
     updateButton(btnBack, now);
     updateAnalogButtons(now);
     handleSerialTestCli(now);
+    // Drain the BLE GATT RX ring into the shared TN frame parser and flush any
+    // queued board->host notifications. Runs before the screen-off early-return
+    // so PING/GET_ADDRESS/SIGN_TX work even with the display asleep (SIGN_TX
+    // wakes the screen itself via fr_handle).
+    ble_transport_poll(ble_transport_rx_sink, now);
 
     static unsigned long lastLadderDbg = 0;
     if (millis() - lastLadderDbg > 300) {

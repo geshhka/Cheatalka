@@ -104,6 +104,17 @@ GET_ADDRESS (0x02), SIGN_TX (0x03) и ответы 0x83/0x84/0x85/0x86.
 (в каталоге `dist/`; node-скрипты при этом должны оставаться рядом с приложением
 или быть добавлены в bundle).
 
+## BLE-транспорт (тест)
+
+Плата отдаёт тот же TN-фрейм-протокол (PING 0x01/0x81, GET_ADDRESS 0x02/0x82,
+SIGN_TX 0x03/0x83-0x86) ещё и по BLE GATT через Nordic UART Service:
+сервис `6e400000-b5a3-f393-e0a9-e50e24dcca9e`, TX-notify `6e400003-...`,
+RX-write `6e400002-...`. Секреты по BLE не передаются, подпись выполняется
+на плате, подтверждение — только удержанием OK; mainnet-guard не изменился.
+Тест-клиент с ПК: `python tools/ble_test.py` (bleak; скан/подключение,
+PING/PONG, GET_ADDRESS, опционально `--sign-demo` с физическим удержанием).
+Подробности: [docs/BLE_GUIDE.md](docs/BLE_GUIDE.md).
+
 ## Privacy
 
 This repository does not include personal Wi-Fi credentials, passwords, tokens, private keys, runtime captures, saved macros, vault contents, local machine paths, or user-specific configuration. Runtime data is stored on device LittleFS or in RAM and is not required to build the firmware.
